@@ -1,0 +1,1796 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no"/>
+  <title>CareCompanion AI</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = { theme: { extend: { colors: {
+      bg:     { primary: '#070f1a', secondary: '#0d1b2e', tertiary: '#132236' },
+      border: { DEFAULT: '#1a3050', light: '#243d5e' },
+      teal:   { DEFAULT: '#028090', light: '#03a0b3', dim: '#02809018' },
+      green:  { DEFAULT: '#10b981', dim: '#10b98118' },
+      yellow: { DEFAULT: '#f59e0b', dim: '#f59e0b18' },
+      red:    { DEFAULT: '#ef4444', dim: '#ef444418' },
+      muted:  { DEFAULT: '#4a6080' },
+    }}}};
+  </script>
+  <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+  <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+  <!-- MediaPipe AI Libraries -->
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js" crossorigin="anonymous"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/drawing_utils/drawing_utils.js" crossorigin="anonymous"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/face_detection/face_detection.js" crossorigin="anonymous"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/pose/pose.js" crossorigin="anonymous"></script>
+  <style>
+    *{margin:0;padding:0;box-sizing:border-box}
+    body{background:#070f1a;color:#e2e8f0;font-family:system-ui,-apple-system,sans-serif}
+    ::-webkit-scrollbar{width:5px}::-webkit-scrollbar-track{background:#070f1a}::-webkit-scrollbar-thumb{background:#1a3050;border-radius:3px}
+    @keyframes spin{to{transform:rotate(360deg)}}.spin{animation:spin 1s linear infinite}
+    @keyframes pulse{0%,100%{opacity:1}50%{opacity:.4}}.pulse{animation:pulse 1.5s ease-in-out infinite}
+    @keyframes fadeUp{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:translateY(0)}}.fade-up{animation:fadeUp .3s ease-out forwards}
+    @keyframes scaleIn{from{transform:scale(.5);opacity:0}to{transform:scale(1);opacity:1}}.scale-in{animation:scaleIn .5s cubic-bezier(.175,.885,.32,1.275) forwards}
+    @keyframes ring{0%{transform:scale(1);opacity:.9}100%{transform:scale(1.6);opacity:0}}.ring{animation:ring 1.6s ease-out infinite}
+    @keyframes scan{0%{top:10%}100%{top:85%}}.scan-line{animation:scan 2s ease-in-out infinite alternate}
+    a{text-decoration:none}
+  </style>
+</head>
+<body>
+<div id="root"></div>
+<script type="text/babel">
+const { useState, useEffect, useRef, useCallback } = React;
+
+// ─────────────────────────────────────────────────────────────
+// PATIENTS — Post-laser recovery, Glow Skin Clinic
+// ─────────────────────────────────────────────────────────────
+const PATIENTS = {
+  'ritika': {
+    id:'ritika', initials:'RS', color:'#10b981',
+    name:'Ritika Sharma', age:28, gender:'Female', phone:'+91 99887 76655',
+    fitzpatrick:'Type III', skin_type:'Medium-fair, moderate PIH risk',
+    treatment:'Fractional CO2 Laser — Acne Scars',
+    treatment_desc:'Fractional CO2 resurfacing (70mJ, 100 spots/cm², 2-pass) for moderate acne scarring — bilateral cheeks. 2 sessions planned, 6 weeks apart.',
+    current_day:14, status:'green', adherence:94,
+    started:'27 Mar 2026', next_checkin:'Day 30',
+    acne_history:{
+      grade:'Grade 2-3 inflammatory acne',
+      duration:'Age 16–26 (10 years)',
+      type:'Papulopustular — cheeks and jawline',
+      treatments:'Benzoyl peroxide, Adapalene, Azithromycin × 3 courses, Isotretinoin 20mg × 6 months (2023)',
+      current:'In remission 18 months. Residual atrophic scarring (icepick + rolling, 0.4–1.2mm depth). Mild PIH right cheek.',
+    },
+    drugs:[
+      {name:'Fusidic Acid Cream', freq:'Twice daily — thin layer on treated area'},
+      {name:'Cetaphil Moisturizer', freq:'3× daily — keep skin hydrated'},
+      {name:'SPF 50+ Sunscreen', freq:'Every 3 hours — critical'},
+      {name:'Oral Doxycycline 100mg', freq:'Once daily with food (5 days)'},
+    ],
+  },
+  'arjun': {
+    id:'arjun', initials:'AP', color:'#f59e0b',
+    name:'Arjun Patel', age:34, gender:'Male', phone:'+91 98765 11223',
+    fitzpatrick:'Type IV', skin_type:'Tan-olive, HIGH PIH risk',
+    treatment:'Q-Switch Laser — Pigmentation',
+    treatment_desc:'Q-Switched Nd:YAG 1064nm (1.2 J/cm², 3mm, 2Hz) for mixed melasma + post-acne PIH on forehead and cheeks. 3 sessions planned.',
+    current_day:7, status:'yellow', adherence:71,
+    started:'3 Apr 2026', next_checkin:'Day 14',
+    acne_history:{
+      grade:'Grade 2 papulopustular acne',
+      duration:'Age 18–31 (13 years)',
+      type:'Forehead + cheeks, persistent oily skin',
+      treatments:'Clindamycin 1% gel, Adapalene 0.025%, Azithromycin courses',
+      current:'Post-acne PIH never fully resolved. Sun-triggered melasma superimposed from age 30 (family hx: mother). Failed: Hydroquinone 4%, Kojic acid.',
+      warning:'Skipped SPF Days 2 & 5 — HIGH PIH risk from Q-Switch photosensitivity',
+    },
+    drugs:[
+      {name:'Tretinoin 0.025% Cream', freq:'Once nightly — pea-sized amount'},
+      {name:'Hydrating Moisturizer', freq:'Twice daily — fragrance-free only'},
+      {name:'SPF 50+ Sunscreen', freq:'Every 3 hours — CRITICAL for Q-Switch skin'},
+      {name:'Vitamin C Serum', freq:'Morning after moisturizer, before sunscreen'},
+    ],
+  },
+  'meera': {
+    id:'meera', initials:'MK', color:'#ef4444',
+    name:'Meera Kapoor', age:42, gender:'Female', phone:'+91 97654 33221',
+    fitzpatrick:'Type IV', skin_type:'Medium-dark, VERY HIGH PIH risk',
+    treatment:'Fractional CO2 Laser — Melasma',
+    treatment_desc:'Conservative Fractional CO2 (40mJ, 80 spots/cm², single-pass — modified parameters) for refractory melasma. Fitzpatrick IV skin — high PIH risk procedure.',
+    current_day:3, status:'red', adherence:85,
+    started:'7 Apr 2026', next_checkin:'Day 7',
+    acne_history:{
+      grade:'No significant acne history',
+      duration:'Primary concern: refractory melasma Grade 3 (8 years)',
+      type:'Centrofacial bilateral malar + chin — confluent, UV-triggered',
+      treatments:'Hydroquinone 4% × 18 months (partial), Tranexamic acid 250mg BD oral (moderate), IPL × 2 sessions (no response)',
+      current:'Melasma triggered by pregnancy 2016, worsened on OCP 2018–2020. Skin extremely PIH-prone — any inflammation risks permanent darkening.',
+      warning:'Modified laser parameters used. Any blistering = adverse event for this skin type.',
+    },
+    drugs:[
+      {name:'Fusidic Acid Cream', freq:'Twice daily — thin layer on treated area'},
+      {name:'Hydrocortisone 1% Cream', freq:'Once daily — for inflammation if needed'},
+      {name:'Cetaphil Gentle Cleanser', freq:'Twice daily — lukewarm water only'},
+      {name:'SPF 50+ Sunscreen', freq:'Every 2 hours — extra vigilance, melasma worsens with sun'},
+    ],
+  },
+};
+
+// ✏️ ══════════════════════════════════════════════════════════
+// ✏️  EDIT NURSE SCRIPTS HERE — one per patient, max 2 sentences
+// ✏️  She speaks this line, then camera opens automatically.
+// ✏️ ══════════════════════════════════════════════════════════
+const NURSE_LINES = {
+  'ritika':  "Hi Ritika, it's Nurse Aisha — Day 14 check-in for Dr. Mehta at Glow Skin Clinic. Your skin should be through the main peeling stage now, so let me take a quick photo for her review.",
+  'arjun':   "Hi Arjun, it's Nurse Aisha — Day 7 check-in for Dr. Mehta, who's monitoring your SPF use closely after the Q-Switch session. Taking a quick photo of your forehead and cheeks for her now.",
+  'meera':   "Hi Meera, it's Nurse Aisha — Dr. Mehta needs an urgent Day 3 check of your skin after the laser session. Taking a quick photo now so she can review your healing right away.",
+};
+
+// Historical demo data (no images — shown as earlier entries on doctor dashboard)
+const DEMO_HISTORY = [
+  {
+    id:'dh1', patient_id:'ritika', day_number:7, status:'green',
+    created_at: new Date(Date.now()-7*86400000).toISOString(), image:null, all_images:null,
+    ai_analysis:{
+      healing_assessment:{erythema:2,swelling:1,crusting:3,peeling:1,blistering:false,infection_signs:false,milia:0},
+      recovery_stage:1, affected_areas:['bilateral cheeks'], pih_risk:'low', texture_improvement:'early',
+      dryness:'moderate', inflammation_level:'moderate',
+      comparison:{recovery_change_percent:30,concerns_resolved:1,new_concerns:0,is_on_track:true,recovery_note:'Day 7 acute phase — active crusting is expected and normal'},
+      clinical_assessment:'Day 7: Normal acute post-CO2 recovery. Erythema Grade 2 and crusting Grade 3 on bilateral cheeks are within expected range for this timepoint. Swelling reducing appropriately. No blistering, no infection signs. Fusidic acid regimen confirmed. Patient advised not to pick crusts. Texture improvement will begin once crusting resolves.',
+      patient_summary:"You're right on track — the crusty stage is completely normal and your skin will look much clearer once it clears!",
+      suggested_actions:[], status_reasoning:'Normal Day 7 acute phase. Continue regimen.', needs_doctor_attention:false,
+    },
+  },
+  {
+    id:'dh2', patient_id:'arjun', day_number:3, status:'green',
+    created_at: new Date(Date.now()-4*86400000).toISOString(), image:null, all_images:null,
+    ai_analysis:{
+      healing_assessment:{erythema:2,swelling:1,crusting:0,peeling:0,blistering:false,infection_signs:false,milia:0},
+      recovery_stage:1, affected_areas:['forehead','bilateral cheeks'], pih_risk:'low', texture_improvement:'none',
+      dryness:'mild', inflammation_level:'moderate',
+      comparison:{recovery_change_percent:10,concerns_resolved:0,new_concerns:0,is_on_track:true,recovery_note:'Day 3 — target lesions beginning to darken (expected Q-Switch response)'},
+      clinical_assessment:'Day 3: Expected immediate post-Q-Switch appearance. Target pigmented lesions showing characteristic darkening (frosting fading → darkening over 72h is the normal Q-Switch response before peeling and lightening). Erythema Grade 2 on forehead. No blistering. SPF compliance confirmed Days 1–3. Continue monitoring.',
+      patient_summary:"Everything is going as expected — the slight darkening of spots is actually the laser working correctly!",
+      suggested_actions:[], status_reasoning:'Normal Day 3 Q-Switch response. SPF compliance confirmed.', needs_doctor_attention:false,
+    },
+  },
+  {
+    id:'dh3', patient_id:'meera', day_number:1, status:'yellow',
+    created_at: new Date(Date.now()-2*86400000).toISOString(), image:null, all_images:null,
+    ai_analysis:{
+      healing_assessment:{erythema:2,swelling:2,crusting:1,peeling:0,blistering:false,infection_signs:false,milia:0},
+      recovery_stage:1, affected_areas:['bilateral cheeks','chin'], pih_risk:'moderate', texture_improvement:'none',
+      dryness:'mild', inflammation_level:'moderate',
+      comparison:{recovery_change_percent:0,concerns_resolved:0,new_concerns:0,is_on_track:true,recovery_note:'Day 1 baseline — immediate post-procedure check'},
+      clinical_assessment:'Day 1 post-procedure: Expected erythema Grade 2 and swelling Grade 2 on bilateral cheeks and chin. No blistering at baseline — conservative laser settings confirmed appropriate. Patient instructed on wound care protocol: Cetaphil gentle wash, fusidic acid BID, strict sun avoidance. PIH risk elevated given melasma-prone Fitzpatrick IV skin — UV exposure at any stage risks permanent worsening.',
+      patient_summary:"The redness and swelling are completely normal for Day 1 — your skin will calm down over the next few days.",
+      suggested_actions:[{action:'Reinforce strict sun avoidance — melasma + CO2 laser creates very high PIH risk with any UV exposure',priority:'medium',category:'patient_education'}],
+      status_reasoning:'Day 1 baseline. Normal immediate post-CO2 reaction. PIH counselling documented.', needs_doctor_attention:false,
+    },
+  },
+];
+
+// ─────────────────────────────────────────────────────────────
+// CLIENT-SIDE DEMO ANALYSIS — day-aware fallback when server unreachable
+// ─────────────────────────────────────────────────────────────
+const _CLIENT_DEMO_DB = {
+  ritika: {
+    1:  {e:3,s:2,c:0,p:0,bl:false,pct:5,res:0,nw:0,track:true,
+         note:'Day 1 baseline — normal acute post-CO2 reaction',
+         clin:'Day 1: Normal post-CO2 response. Grade 3 erythema and Grade 2 swelling within expected range. No blistering. Wound care initiated.',
+         pt:'Your skin is reacting exactly as expected — the redness will calm down over the next few days!',
+         st:'green',dr:'Day 1 baseline. Normal acute CO2 reaction.',urgent:false},
+    3:  {e:2,s:1,c:2,p:0,bl:false,pct:20,res:1,nw:0,track:true,
+         note:'Day 3 — early crusting beginning',
+         clin:'Day 3: Active crusting Grade 2 beginning — expected. Erythema Grade 2, swelling reducing. No blistering.',
+         pt:'The crusty patches are completely normal — please do not pick them!',
+         st:'green',dr:'Day 3 acute phase on track.',urgent:false},
+    7:  {e:2,s:0,c:3,p:1,bl:false,pct:35,res:1,nw:0,track:true,
+         note:'Day 7 — active crusting phase, normal for CO2',
+         clin:'Day 7: Active crusting Grade 3 on bilateral cheeks — expected. Erythema fading. Swelling resolved. Early peeling Grade 1.',
+         pt:"You're right on track — the crusty stage is normal and will clear soon!",
+         st:'green',dr:'Normal Day 7. Continue regimen.',urgent:false},
+    14: {e:1,s:0,c:1,p:2,bl:false,pct:75,res:3,nw:0,track:true,
+         note:'Day 14 — on track, epidermal renewal underway',
+         clin:'Day 14: Excellent post-CO2 recovery. Erythema Grade 1, swelling resolved, active peeling Grade 2 = expected epidermal renewal. Texture improvement visible.',
+         pt:'Your skin is healing beautifully — the peeling means new skin is forming!',
+         st:'green',dr:'Day 14 on schedule. No adverse events.',urgent:false},
+    30: {e:0,s:0,c:0,p:1,bl:false,pct:90,res:4,nw:0,track:true,
+         note:'Day 30 — near-complete recovery',
+         clin:'Day 30: Near-complete recovery. Crusting cleared, erythema resolved. Texture improvement 20–30% vs baseline.',
+         pt:'Your skin looks amazing — the treatment is really working!',
+         st:'green',dr:'Day 30 — excellent outcome. Plan Session 2.',urgent:false},
+  },
+  arjun: {
+    1:  {e:2,s:1,c:0,p:0,bl:false,pct:5,res:0,nw:0,track:true,
+         note:'Day 1 post-Q-Switch — normal immediate response',
+         clin:'Day 1: Expected Q-Switch response. Mild erythema at treatment sites. Target lesions showing early frosting (normal). SPF compliance critical.',
+         pt:'Your skin looks exactly as expected — slight redness is normal and will settle quickly!',
+         st:'green',dr:'Day 1 normal Q-Switch. SPF critical.',urgent:false},
+    3:  {e:2,s:1,c:0,p:0,bl:false,pct:10,res:0,nw:0,track:true,
+         note:'Day 3 — Q-Switch darkening response (normal)',
+         clin:'Day 3: Expected Q-Switch darkening. Target lesions darkening over 72h — normal response before peeling and lightening. No blistering.',
+         pt:'The slight darkening of spots is actually the laser working correctly!',
+         st:'green',dr:'Normal Day 3 Q-Switch. SPF confirmed.',urgent:false},
+    7:  {e:2,s:1,c:0,p:1,bl:false,pct:30,res:1,nw:1,track:false,
+         note:'Day 7 — slower clearance; missed SPF Days 2 & 5',
+         clin:'Day 7: Erythema Grade 2 — higher than expected. Target lesions 30% lighter vs expected 40–50%. SPF missed Days 2 & 5 — PIH risk elevated. Urgent adherence counselling.',
+         pt:"Your skin is healing but Dr. Mehta has a note for you — she'll be in touch about sun protection.",
+         st:'yellow',dr:'Day 7: Prolonged erythema + missed SPF — PIH risk elevated.',urgent:true},
+    14: {e:1,s:0,c:0,p:0,bl:false,pct:55,res:2,nw:0,track:true,
+         note:'Day 14 — target lesions responding',
+         clin:'Day 14: Improving. Erythema Grade 1. Target lesions 50–55% lighter. Back on track.',
+         pt:'Your skin is looking much better — Dr. Mehta is pleased!',
+         st:'green',dr:'Day 14 — good progress.',urgent:false},
+  },
+  meera: {
+    1:  {e:2,s:2,c:1,p:0,bl:false,pct:0,res:0,nw:0,track:true,
+         note:'Day 1 baseline — conservative CO2 parameters confirmed safe',
+         clin:'Day 1: Erythema Grade 2 and swelling Grade 2 expected even with conservative 40mJ. No blistering — confirms appropriate parameters.',
+         pt:'The redness and swelling are completely normal for Day 1.',
+         st:'yellow',dr:'Day 1 baseline. PIH counselling documented.',urgent:false},
+    3:  {e:3,s:2,c:2,p:1,bl:true,pct:15,res:0,nw:2,track:false,
+         note:'ADVERSE EVENT — blistering at Day 3 in melasma-prone skin',
+         clin:'Day 3 — URGENT: Grade 3 erythema, Grade 2 swelling, blistering confirmed. Adverse event in Fitzpatrick IV melasma skin. Immediate physician review.',
+         pt:'Dr. Mehta will call you today — your skin needs some extra care right now.',
+         st:'red',dr:'URGENT: Blistering adverse event. Immediate review.',urgent:true},
+    7:  {e:1,s:0,c:2,p:1,bl:false,pct:50,res:2,nw:0,track:true,
+         note:'Day 7 — blistering resolved, recovery on track',
+         clin:'Day 7: Blistering resolved. Erythema Grade 1. Crusting Grade 2. Recovery proceeding. Strict SPF essential.',
+         pt:"Your skin is recovering well — things are looking much better!",
+         st:'green',dr:'Day 7 — blistering resolved.',urgent:false},
+  },
+};
+
+function makeDemoAnalysisJS(patientId, dayNumber) {
+  const db = _CLIENT_DEMO_DB[patientId] || _CLIENT_DEMO_DB.ritika;
+  const days = Object.keys(db).map(Number).sort((a,b)=>a-b);
+  const closest = days.reduce((prev, cur) => Math.abs(cur - dayNumber) < Math.abs(prev - dayNumber) ? cur : prev);
+  const d = db[closest];
+  const areas = patientId === 'arjun' ? ['forehead','bilateral cheeks'] : ['bilateral cheeks'];
+  const pih = {ritika:'low',arjun:'moderate',meera:'high'}[patientId] || 'low';
+  return {
+    healing_assessment:{erythema:d.e,swelling:d.s,crusting:d.c,peeling:d.p,blistering:d.bl,infection_signs:false,milia:0},
+    recovery_stage: d.pct > 60 ? 2 : 1,
+    affected_areas: areas, pih_risk: pih,
+    texture_improvement: d.pct > 60 ? 'moderate' : (d.pct > 20 ? 'early' : 'none'),
+    dryness: d.e <= 1 ? 'mild' : 'moderate',
+    inflammation_level: d.e >= 3 ? 'severe' : (d.e === 2 ? 'moderate' : 'mild'),
+    comparison:{recovery_change_percent:d.pct,concerns_resolved:d.res,new_concerns:d.nw,is_on_track:d.track,recovery_note:d.note},
+    clinical_assessment: d.clin, patient_summary: d.pt,
+    suggested_actions:[], status:d.st, status_reasoning:d.dr, needs_doctor_attention:d.urgent,
+  };
+}
+
+// ─── localStorage store — cross-tab, survives server restarts ────────────────
+const LS_KEY = 'cc_checkins_v2';
+function lsStore(ci) {
+  try {
+    const all = JSON.parse(localStorage.getItem(LS_KEY) || '[]');
+    const filtered = all.filter(c => c.id !== ci.id);
+    filtered.unshift(ci);
+    localStorage.setItem(LS_KEY, JSON.stringify(filtered.slice(0, 30)));
+  } catch {}
+}
+function lsGet(patientId) {
+  try {
+    const all = JSON.parse(localStorage.getItem(LS_KEY) || '[]');
+    return patientId ? all.filter(c => c.patient_id === patientId) : all;
+  } catch { return []; }
+}
+
+// ─────────────────────────────────────────────────────────────
+// ROUTING
+// ─────────────────────────────────────────────────────────────
+function useRoute() {
+  const [hash, setHash] = useState(window.location.hash || '#/');
+  useEffect(() => {
+    const h = () => setHash(window.location.hash || '#/');
+    window.addEventListener('hashchange', h);
+    return () => window.removeEventListener('hashchange', h);
+  }, []);
+  return hash;
+}
+const nav = p => { window.location.hash = p; };
+
+// ─────────────────────────────────────────────────────────────
+// API
+// ─────────────────────────────────────────────────────────────
+async function clearAllCheckins() {
+  try { localStorage.removeItem(LS_KEY); } catch {}
+  try { await fetch('/api/clear-checkins', { method: 'POST' }); } catch {}
+}
+
+async function fetchCheckIns(patientId) {
+  try {
+    const url = patientId ? `/api/check-ins/${patientId}` : '/api/check-ins';
+    const r = await fetch(url, { signal: AbortSignal.timeout(3000) });
+    const data = await r.json();
+    if (Array.isArray(data)) {
+      // Merge server results with localStorage (server is authoritative for same IDs)
+      const ls = lsGet(patientId);
+      const serverIds = new Set(data.map(c => c.id));
+      const lsOnly = ls.filter(c => !serverIds.has(c.id));
+      return [...data, ...lsOnly].sort((a,b) => new Date(b.created_at) - new Date(a.created_at));
+    }
+  } catch {}
+  // Server unreachable — use localStorage only
+  return lsGet(patientId);
+}
+
+// ─────────────────────────────────────────────────────────────
+// SHARED COMPONENTS
+// ─────────────────────────────────────────────────────────────
+function StatusPill({ status, size='md' }) {
+  if (!status) return null;
+  const cfg = {
+    green:  { bg:'bg-green-900/40',  text:'text-green-300',  dot:'bg-green-400',  label:'On Track' },
+    yellow: { bg:'bg-yellow-900/40', text:'text-yellow-300', dot:'bg-yellow-400', label:'Needs Attention' },
+    red:    { bg:'bg-red-900/40',    text:'text-red-300',    dot:'bg-red-400',    label:'Urgent Review' },
+  }[status] || { bg:'bg-gray-800', text:'text-gray-300', dot:'bg-gray-400', label:status };
+  const sz = { sm:'px-2 py-0.5 text-xs gap-1', md:'px-3 py-1 text-sm gap-1.5', lg:'px-4 py-1.5 text-base gap-2' }[size];
+  return (
+    <span className={`${cfg.bg} ${cfg.text} ${sz} rounded-full inline-flex items-center font-semibold`}>
+      <span className={`w-1.5 h-1.5 rounded-full ${cfg.dot} flex-shrink-0`}/>
+      {cfg.label}
+    </span>
+  );
+}
+
+function Avatar({ patient, size=48 }) {
+  return (
+    <div className="rounded-xl flex items-center justify-center font-bold flex-shrink-0"
+      style={{ width:size, height:size, backgroundColor:patient.color+'22', border:`1.5px solid ${patient.color}55`, fontSize:size*0.28, color:patient.color }}>
+      {patient.initials}
+    </div>
+  );
+}
+
+// 6-cell healing grid — post-laser specific
+function HealingGrid({ data }) {
+  if (!data) return null;
+  const scaleLabel = n => ['None','Mild','Mod.','Severe'][n] || '—';
+  const scaleColor  = n => ['text-green','text-teal','text-yellow','text-red'][n] || 'text-muted';
+  const cells = [
+    { label:'Redness',    val: scaleLabel(data.erythema),         color: scaleColor(data.erythema),  hi: data.erythema >= 3 },
+    { label:'Swelling',   val: scaleLabel(data.swelling),         color: scaleColor(data.swelling),  hi: data.swelling >= 3 },
+    { label:'Crusting',   val: scaleLabel(data.crusting),         color: scaleColor(data.crusting),  hi: data.crusting >= 3 },
+    { label:'Peeling',    val: scaleLabel(data.peeling),          color: scaleColor(data.peeling),   hi: false },
+    { label:'Blistering', val: data.blistering ? '⚠ Yes' : '✓ No', color: data.blistering ? 'text-red' : 'text-green', hi: data.blistering },
+    { label:'Infection',  val: data.infection_signs ? '⚠ Yes' : '✓ No', color: data.infection_signs ? 'text-red' : 'text-green', hi: data.infection_signs },
+  ];
+  return (
+    <div className="grid grid-cols-6 gap-2">
+      {cells.map(c => (
+        <div key={c.label} className={`rounded-xl p-2.5 text-center ${c.hi ? 'bg-red-dim border border-red/30' : 'bg-bg-tertiary'}`}>
+          <p className={`text-sm font-bold ${c.color}`}>{c.val}</p>
+          <p className="text-xs text-muted mt-0.5 leading-tight">{c.label}</p>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function RecoveryBadges({ comparison }) {
+  if (!comparison) return null;
+  const pct = comparison.recovery_change_percent ?? 0;
+  return (
+    <div className="flex gap-2 flex-wrap">
+      <div className={`rounded-lg px-3 py-2 text-center border ${pct >= 0 ? 'border-green/30 bg-green-dim' : 'border-red/30 bg-red-dim'}`}>
+        <p className={`text-base font-bold ${pct >= 0 ? 'text-green' : 'text-red'}`}>{pct}%</p>
+        <p className="text-xs text-muted">healed</p>
+      </div>
+      <div className="rounded-lg px-3 py-2 text-center bg-bg-tertiary border border-border">
+        <p className="text-base font-bold text-green">−{comparison.concerns_resolved ?? 0}</p>
+        <p className="text-xs text-muted">resolved</p>
+      </div>
+      <div className="rounded-lg px-3 py-2 text-center bg-bg-tertiary border border-border">
+        <p className={`text-base font-bold ${(comparison.new_concerns ?? 0) > 0 ? 'text-red' : 'text-muted'}`}>
+          +{comparison.new_concerns ?? 0}
+        </p>
+        <p className="text-xs text-muted">new flags</p>
+      </div>
+      <div className={`rounded-lg px-3 py-2 text-center border ${comparison.is_on_track ? 'border-green/30 bg-green-dim' : 'border-yellow/30 bg-yellow-dim'}`}>
+        <p className={`text-sm font-bold ${comparison.is_on_track ? 'text-green' : 'text-yellow'}`}>
+          {comparison.is_on_track ? '✓ On Track' : '⚠ Off Track'}
+        </p>
+        <p className="text-xs text-muted">recovery</p>
+      </div>
+    </div>
+  );
+}
+
+function PhotoModal({ src, caption, onClose }) {
+  useEffect(() => {
+    const h = e => { if (e.key === 'Escape') onClose(); };
+    document.addEventListener('keydown', h);
+    return () => document.removeEventListener('keydown', h);
+  }, []);
+  return (
+    <div className="fixed inset-0 z-50 bg-black/95 flex flex-col items-center justify-center p-4" onClick={onClose}>
+      <div className="relative max-w-2xl w-full" onClick={e => e.stopPropagation()}>
+        <button onClick={onClose} className="absolute -top-10 right-0 text-white/60 hover:text-white text-2xl font-bold">✕</button>
+        <img src={src} alt="Clinical photo" className="w-full rounded-2xl shadow-2xl" style={{maxHeight:'80vh',objectFit:'contain'}}/>
+        {caption && <p className="text-center text-muted text-sm mt-3">{caption}</p>}
+        <p className="text-center text-muted text-xs mt-1">Press Esc to close</p>
+      </div>
+    </div>
+  );
+}
+
+function timeAgo(iso) {
+  const diff = Date.now() - new Date(iso);
+  const d = Math.floor(diff/86400000), h = Math.floor(diff/3600000), m = Math.floor(diff/60000);
+  if (d > 0) return `${d}d ago`; if (h > 0) return `${h}h ago`; return `${m}m ago`;
+}
+
+// ─────────────────────────────────────────────────────────────
+// HOME
+// ─────────────────────────────────────────────────────────────
+function Home() {
+  return (
+    <div className="min-h-screen bg-bg-primary flex flex-col items-center justify-center p-6">
+      <div className="text-center mb-14">
+        <h1 className="text-5xl font-black tracking-tight mb-3">
+          Care<span className="text-teal">Companion</span> <span style={{fontSize:'0.4em'}} className="text-teal">AI</span>
+        </h1>
+        <p className="text-muted text-lg">Your AI powered nurse for post-op monitoring</p>
+        <span className="inline-block mt-4 border border-teal/30 bg-teal-dim text-teal text-xs font-bold px-3 py-1 rounded-full tracking-widest">
+          PILOT DEMO · DR. PRIYA MEHTA · GLOW SKIN CLINIC
+        </span>
+      </div>
+      <div className="w-full max-w-sm space-y-3">
+        <button onClick={() => nav('#/doctor')}
+          className="w-full border border-border hover:border-teal bg-bg-secondary hover:bg-bg-tertiary rounded-2xl p-5 text-left transition-all group">
+          <div className="flex items-center gap-4">
+            <div className="w-12 h-12 rounded-xl bg-teal-dim border border-teal/20 flex items-center justify-center text-2xl">🩺</div>
+            <div>
+              <p className="font-bold text-white text-base">Doctor Dashboard</p>
+              <p className="text-muted text-sm">Dr. Priya Mehta · Glow Skin Clinic</p>
+            </div>
+            <span className="ml-auto text-teal group-hover:translate-x-1 transition-transform text-lg">→</span>
+          </div>
+        </button>
+        <button onClick={() => nav('#/patient')}
+          className="w-full border border-border hover:border-teal bg-bg-secondary hover:bg-bg-tertiary rounded-2xl p-5 text-left transition-all group">
+          <div className="flex items-center gap-4">
+            <div className="w-12 h-12 rounded-xl bg-blue-900/20 border border-blue-600/20 flex items-center justify-center text-2xl">📱</div>
+            <div>
+              <p className="font-bold text-white text-base">Patient App</p>
+              <p className="text-muted text-sm">AI nurse check-in · photo capture</p>
+            </div>
+            <span className="ml-auto text-teal group-hover:translate-x-1 transition-transform text-lg">→</span>
+          </div>
+        </button>
+      </div>
+      <p className="mt-14 text-muted text-xs">Powered by Claude AI</p>
+    </div>
+  );
+}
+
+// ─────────────────────────────────────────────────────────────
+// PATIENT SELECTOR
+// ─────────────────────────────────────────────────────────────
+function PatientSelector() {
+  const cfgs = { green:{dot:'bg-green',border:'border-green/40'}, yellow:{dot:'bg-yellow',border:'border-yellow/40'}, red:{dot:'bg-red',border:'border-red/40'} };
+  return (
+    <div className="min-h-screen bg-bg-primary flex flex-col">
+      <div className="px-6 pt-12 pb-6 bg-bg-secondary border-b border-border text-center">
+        <p className="text-xs font-bold text-teal tracking-widest mb-2">DEMO MODE</p>
+        <h1 className="text-3xl font-black">CareCompanion AI</h1>
+        <p className="text-muted text-sm mt-1">Glow Skin Clinic · Select patient</p>
+      </div>
+      <div className="flex-1 p-5 space-y-3">
+        {Object.values(PATIENTS).map(p => {
+          const c = cfgs[p.status];
+          return (
+            <button key={p.id} onClick={() => nav(`#/patient/${p.id}`)}
+              className={`w-full bg-bg-secondary border-2 ${c.border} hover:brightness-110 rounded-2xl p-5 text-left transition-all`}>
+              <div className="flex items-center gap-4">
+                <Avatar patient={p} size={44}/>
+                <div className="flex-1 min-w-0">
+                  <div className="flex items-center gap-2">
+                    <p className="font-bold text-white text-lg">{p.name}</p>
+                    <div className={`w-2 h-2 rounded-full flex-shrink-0 ${c.dot}`}/>
+                  </div>
+                  <p className="text-sm text-muted">Day {p.current_day} · {p.age}y · {p.gender}</p>
+                  <p className="text-xs text-muted mt-0.5 truncate">{p.treatment}</p>
+                </div>
+                <span className="text-teal text-xl flex-shrink-0">→</span>
+              </div>
+            </button>
+          );
+        })}
+      </div>
+      <div className="p-5 border-t border-border text-center">
+        <button onClick={() => nav('#/')} className="text-muted text-sm hover:text-white">← Home</button>
+      </div>
+    </div>
+  );
+}
+
+// ─────────────────────────────────────────────────────────────
+// PATIENT HOME
+// ─────────────────────────────────────────────────────────────
+function PatientHome({ patientId }) {
+  const p = PATIENTS[patientId];
+  if (!p) return null;
+  const statusBorder = { green:'border-green/50', yellow:'border-yellow/50', red:'border-red/50' }[p.status];
+  const r = 42, C = 2*Math.PI*r;
+  return (
+    <div className="min-h-screen bg-bg-primary flex flex-col">
+      <div className="px-5 pt-12 pb-4 bg-bg-secondary border-b border-border flex items-center gap-3">
+        <button onClick={() => nav('#/patient')} className="text-teal text-xl font-bold">←</button>
+        <Avatar patient={p} size={40}/>
+        <div className="flex-1 min-w-0">
+          <p className="font-bold text-white">{p.name}</p>
+          <p className="text-muted text-xs truncate">{p.treatment}</p>
+        </div>
+        <StatusPill status={p.status} size="sm"/>
+      </div>
+      <div className="flex-1 p-5 space-y-4 overflow-y-auto pb-28">
+        <div className={`border-2 ${statusBorder} bg-bg-secondary rounded-2xl p-5`}>
+          <p className="text-xs text-muted font-bold tracking-widest mb-3">RECOVERY PROGRESS</p>
+          <div className="flex items-center justify-between">
+            <div>
+              <p className="text-5xl font-black">Day {p.current_day}</p>
+              <p className="text-muted text-sm mt-1">Started {p.started}</p>
+            </div>
+            <div className="text-right">
+              <p className="text-xs text-muted mb-1">Adherence</p>
+              <p className="text-3xl font-bold text-teal">{p.adherence}%</p>
+            </div>
+          </div>
+        </div>
+        <div className="bg-bg-secondary border border-border rounded-xl p-4">
+          <p className="text-xs text-muted font-bold tracking-widest mb-2">TREATMENT</p>
+          <p className="text-teal font-semibold text-sm">{p.treatment}</p>
+          <p className="text-muted text-xs mt-1 leading-relaxed">{p.treatment_desc}</p>
+          {p.fitzpatrick && <p className="text-xs text-muted mt-2">Skin: Fitzpatrick {p.fitzpatrick} · {p.skin_type}</p>}
+        </div>
+        {p.acne_history && (
+          <div className="bg-bg-secondary border border-border rounded-xl p-4">
+            <p className="text-xs text-muted font-bold tracking-widest mb-2">SKIN HISTORY</p>
+            <div className="space-y-1.5">
+              <div className="flex gap-2"><span className="text-xs text-teal font-semibold w-20 flex-shrink-0">Condition</span><span className="text-xs text-white">{p.acne_history.grade} · {p.acne_history.duration}</span></div>
+              <div className="flex gap-2"><span className="text-xs text-teal font-semibold w-20 flex-shrink-0">Type</span><span className="text-xs text-white">{p.acne_history.type}</span></div>
+              <div className="flex gap-2"><span className="text-xs text-teal font-semibold w-20 flex-shrink-0">Tx tried</span><span className="text-xs text-muted">{p.acne_history.treatments}</span></div>
+              <div className="flex gap-2"><span className="text-xs text-teal font-semibold w-20 flex-shrink-0">Status</span><span className="text-xs text-muted">{p.acne_history.current}</span></div>
+              {p.acne_history.warning && <div className="mt-1 bg-yellow-dim border border-yellow/30 rounded-lg px-3 py-2"><p className="text-xs text-yellow font-semibold">⚠ {p.acne_history.warning}</p></div>}
+            </div>
+          </div>
+        )}
+        <div>
+          <p className="text-xs text-muted font-bold tracking-widest mb-2">PRESCRIBED PRODUCTS</p>
+          <div className="space-y-2">
+            {p.drugs.map((d,i) => (
+              <div key={i} className="bg-bg-secondary border-l-4 border-teal border border-border rounded-xl p-3">
+                <p className="font-semibold text-white text-sm">{d.name}</p>
+                <p className="text-xs text-muted">{d.freq}</p>
+              </div>
+            ))}
+          </div>
+        </div>
+        <div className="flex justify-center py-2">
+          <div className="relative w-24 h-24">
+            <svg className="w-full h-full -rotate-90" viewBox="0 0 100 100">
+              <circle cx="50" cy="50" r={r} fill="none" stroke="#1a3050" strokeWidth="7"/>
+              <circle cx="50" cy="50" r={r} fill="none" stroke="#028090" strokeWidth="7"
+                strokeDasharray={`${(p.adherence/100)*C} ${C}`} strokeLinecap="round"/>
+            </svg>
+            <div className="absolute inset-0 flex flex-col items-center justify-center">
+              <p className="text-lg font-bold text-teal">{p.adherence}%</p>
+              <p className="text-xs text-muted">adherence</p>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div className="sticky bottom-0 left-0 right-0 p-5 bg-bg-secondary border-t border-border">
+        <button onClick={() => nav(`#/patient/${patientId}/call`)}
+          className="w-full bg-teal hover:brightness-110 text-white font-bold py-4 rounded-xl transition-all text-lg">
+          Start Day {p.current_day} Check-in
+        </button>
+        <p className="text-xs text-muted text-center mt-2">Nurse Aisha will take a quick clinical photo for Dr. Mehta</p>
+      </div>
+    </div>
+  );
+}
+
+// ─────────────────────────────────────────────────────────────
+// CALL PAGE — 2 sentences, then straight to camera
+// ─────────────────────────────────────────────────────────────
+function CallPage({ patientId }) {
+  const p = PATIENTS[patientId];
+  const [shown, setShown] = useState(false);
+  const [speaking, setSpeaking] = useState(false);
+  const [elapsed, setElapsed] = useState(0);
+
+  useEffect(() => {
+    const t = setInterval(() => setElapsed(e => e+1), 1000);
+    return () => clearInterval(t);
+  }, []);
+
+  useEffect(() => {
+    if (shown || !p) return;
+    setShown(true);
+    const text = NURSE_LINES[patientId] || "Hi, it's Nurse Aisha — I'll take a quick photo for Dr. Mehta now.";
+    // Estimated duration: chars × 65ms at rate 0.88, min 6s, plus 700ms grace so last word isn't cut
+    const estimatedMs = Math.max(6000, text.length * 65);
+    let navTimer, initTimer;
+    const doSpeak = () => {
+      setSpeaking(true);
+      // STRICT TIMER: Guarantee we wait the full time before opening the camera so hardware can warm up
+      navTimer = setTimeout(() => { setSpeaking(false); goCamera(); }, estimatedMs);
+
+      if ('speechSynthesis' in window) {
+        window.speechSynthesis.cancel();
+        const u = new SpeechSynthesisUtterance(text);
+        const voices = window.speechSynthesis.getVoices();
+        const f = voices.find(v => /samantha|google uk english female|zira|female/i.test(v.name));
+        if (f) u.voice = f;
+        u.rate = 0.88; u.pitch = 1.05;
+        window.speechSynthesis.speak(u);
+      }
+    };
+    if ('speechSynthesis' in window && window.speechSynthesis.getVoices().length === 0) {
+      window.speechSynthesis.onvoiceschanged = doSpeak;
+    } else {
+      initTimer = setTimeout(doSpeak, 600);
+    }
+    return () => {
+      window.speechSynthesis?.cancel();
+      clearTimeout(navTimer);
+      clearTimeout(initTimer);
+      if ('speechSynthesis' in window) window.speechSynthesis.onvoiceschanged = null;
+    };
+  }, []);
+
+  const goCamera = () => { window.speechSynthesis?.cancel(); nav(`#/patient/${patientId}/camera`); };
+  const fmt = s => `${Math.floor(s/60).toString().padStart(2,'0')}:${(s%60).toString().padStart(2,'0')}`;
+  if (!p) return null;
+
+  return (
+    <div className="h-screen bg-bg-primary flex flex-col">
+      <div className="border-b border-border px-4 py-3 flex items-center justify-between bg-bg-secondary">
+        <button onClick={() => { window.speechSynthesis?.cancel(); nav(`#/patient/${patientId}`); }} className="text-muted text-xl">←</button>
+        <div className="text-center">
+          <p className="font-bold text-sm text-white">Nurse Aisha · CareCompanion</p>
+          <p className="text-xs text-muted">{fmt(elapsed)}</p>
+        </div>
+        <div className="w-6"/>
+      </div>
+      <div className="flex-1 flex flex-col items-center justify-center p-8 text-center">
+        <div className="relative w-28 h-28 mb-8">
+          {speaking && <>
+            <div className="absolute inset-0 rounded-full border-2 border-teal ring" style={{animationDelay:'0s'}}/>
+            <div className="absolute inset-0 rounded-full border-2 border-teal ring" style={{animationDelay:'0.6s'}}/>
+          </>}
+          <div className="w-28 h-28 rounded-full bg-gradient-to-br from-teal to-blue-700 flex items-center justify-center shadow-xl shadow-teal/20">
+            <span className="text-4xl font-black text-white">AI</span>
+          </div>
+        </div>
+        <p className="text-sm font-semibold mb-6" style={{ color: speaking ? '#03a0b3' : '#4a6080' }}>
+          {speaking ? '● Nurse speaking...' : '⟳ Opening camera...'}
+        </p>
+        <div className="max-w-sm bg-bg-secondary border border-teal/30 rounded-2xl rounded-tl-none p-4 text-left fade-up">
+          <p className="text-xs font-bold text-teal mb-2">Nurse Aisha</p>
+          <p className="text-white text-sm leading-relaxed">{NURSE_LINES[patientId]}</p>
+        </div>
+      </div>
+      <div className="border-t border-border p-4 flex justify-center bg-bg-secondary">
+        <button onClick={() => { window.speechSynthesis?.cancel(); nav(`#/patient/${patientId}`); }}
+          className="w-14 h-14 rounded-full bg-red-600 hover:bg-red-700 flex items-center justify-center text-white text-xl transition-all">✕</button>
+      </div>
+    </div>
+  );
+}
+
+// ─────────────────────────────────────────────────────────────
+// CAMERA PAGE
+// ─────────────────────────────────────────────────────────────
+const ANGLES = [
+  { label:'Photo 1', icon:'📸', instruction:'Hold still — tap to capture' },
+  { label:'Photo 2', icon:'📸', instruction:'Hold still — tap to capture' },
+  { label:'Photo 3', icon:'📸', instruction:'Hold still — tap to capture' },
+];
+
+function makeDemoPhoto(patient, label) {
+  // SVG data URL — reliable in all browsers, no canvas/alpha issues
+  const col  = patient?.color || '#028090';
+  const name = (patient?.name || 'Patient').replace(/[<>&"]/g, '');
+  const day  = patient?.current_day || 1;
+  const tx   = (patient?.treatment || '').split('—')[0].trim().replace(/[<>&"]/g, '');
+  const svg  = `<svg xmlns="http://www.w3.org/2000/svg" width="480" height="640">
+    <rect width="480" height="640" fill="#0d1b2e"/>
+    <ellipse cx="240" cy="245" rx="148" ry="192" fill="${col}" fill-opacity="0.13" stroke="${col}" stroke-opacity="0.45" stroke-width="2.5" stroke-dasharray="6 4"/>
+    <circle cx="240" cy="148" r="62" fill="${col}" fill-opacity="0.18" stroke="${col}" stroke-opacity="0.4" stroke-width="1.5"/>
+    <circle cx="240" cy="148" r="38" fill="${col}" fill-opacity="0.25"/>
+    <rect x="96" y="348" width="288" height="3" rx="1.5" fill="${col}" fill-opacity="0.3"/>
+    <rect x="80" y="368" width="320" height="130" rx="16" fill="${col}" fill-opacity="0.1" stroke="${col}" stroke-opacity="0.2" stroke-width="1"/>
+    <text x="240" y="400" text-anchor="middle" font-family="system-ui,sans-serif" font-size="17" font-weight="bold" fill="${col}">${name}</text>
+    <text x="240" y="424" text-anchor="middle" font-family="system-ui,sans-serif" font-size="13" fill="#9aaabb">Day ${day} · ${label}</text>
+    <text x="240" y="446" text-anchor="middle" font-family="system-ui,sans-serif" font-size="11" fill="#667788">${tx}</text>
+    <text x="240" y="472" text-anchor="middle" font-family="system-ui,sans-serif" font-size="10" fill="#445566">Demo Mode · CareCompanion AI</text>
+    <text x="8" y="630" font-family="system-ui,sans-serif" font-size="10" fill="#334455">📸 ${label}</text>
+  </svg>`;
+  return 'data:image/svg+xml,' + encodeURIComponent(svg);
+}
+
+function CameraPage({ patientId }) {
+  const p = PATIENTS[patientId];
+  const [stage, setStage]       = useState('ready');   // ready|opening|capturing|review|analyzing|done
+  const [angleIdx, setAngleIdx] = useState(0);
+  const [photos, setPhotos]     = useState([]);
+  const [isModelReady, setIsModelReady] = useState(false);
+  const [isDetected, setIsDetected] = useState(false);
+  const [isCentered, setIsCentered] = useState(false);
+  const [isGoodDistance, setIsGoodDistance] = useState(false);
+  const [poorQuality, setPoorQuality] = useState(false);
+  const [countdown, setCd]      = useState(null);
+  const [flash, setFlash]       = useState(false);
+  const [analyzeMsg, setMsg]    = useState('');
+  const [result, setResult]     = useState(null);
+  const [camErr, setCamErr]     = useState('');
+  const videoRef  = useRef(null);
+  const canvasRef = useRef(null);
+  const streamRef = useRef(null);
+  const photosRef = useRef([]);
+  const angleRef  = useRef(0);
+  const timerRef  = useRef(null);
+  const snapRef   = useRef(null);
+
+  const stopCam = () => { try { streamRef.current?.getTracks().forEach(t => t.stop()); } catch {} };
+  useEffect(() => () => stopCam(), []);
+
+  useEffect(() => {
+    if (stage !== 'capturing') return;
+    let camera = null, faceDetection = null, pose = null, isActive = true, notDetectedTimer = null;
+
+    const checkPass = (detected, centered, dist) => {
+      if (!isActive) return;
+      setIsDetected(detected); setIsCentered(centered); setIsGoodDistance(dist);
+      
+      if (!detected) {
+        // Increase to 8 seconds to give low-quality webcams plenty of time to adjust exposure
+        if (!notDetectedTimer) notDetectedTimer = setTimeout(() => setPoorQuality(true), 8000);
+      } else {
+        if (notDetectedTimer) { clearTimeout(notDetectedTimer); notDetectedTimer = null; }
+        setPoorQuality(false);
+      }
+
+      if (detected && centered && dist) {
+        if (!timerRef.current) {
+          setCd(3); let c = 3;
+          timerRef.current = setInterval(() => {
+            c--; if (c > 0) setCd(c);
+            else {
+              clearInterval(timerRef.current); timerRef.current = null; setCd(null);
+              if (snapRef.current) snapRef.current();
+            }
+          }, 1000);
+        }
+      } else {
+        if (timerRef.current) { clearInterval(timerRef.current); timerRef.current = null; setCd(null); }
+      }
+    };
+
+    const initMediaPipe = async () => {
+      const vid = videoRef.current, cvs = canvasRef.current;
+      if (!vid || !cvs) return;
+      const ctx = cvs.getContext('2d');
+
+      if (p.target_area === 'face') {
+        faceDetection = new window.FaceDetection({ locateFile: (f) => `https://cdn.jsdelivr.net/npm/@mediapipe/face_detection/${f}` });
+        faceDetection.setOptions({ model: 'short', minDetectionConfidence: 0.4 });
+        faceDetection.onResults((res) => {
+          if (!isActive) return;
+          ctx.clearRect(0, 0, cvs.width, cvs.height);
+          if (res.detections.length > 0) {
+            const bbox = res.detections[0].boundingBox;
+            // Draw the green bounding box
+            window.drawRectangle(ctx, bbox, { color: '#10b981', lineWidth: 4, fillColor: '#10b98122' });
+            checkPass(true, bbox.xCenter > 0.30 && bbox.xCenter < 0.70, bbox.width >= 0.25);
+          } else checkPass(false, false, false);
+        });
+        camera = new window.Camera(vid, { onFrame: async () => { if (faceDetection && isActive) await faceDetection.send({ image: vid }); }, width: 640, height: 480 });
+      } else {
+        pose = new window.Pose({ locateFile: (f) => `https://cdn.jsdelivr.net/npm/@mediapipe/pose/${f}` });
+        pose.setOptions({ modelComplexity: 1, smoothLandmarks: true, minDetectionConfidence: 0.5, minTrackingConfidence: 0.5 });
+        pose.onResults((res) => {
+          if (!isActive) return;
+          ctx.clearRect(0, 0, cvs.width, cvs.height);
+          let det = false, distOK = false;
+          if (res.poseLandmarks) {
+            const lS = res.poseLandmarks[11], rS = res.poseLandmarks[12], n = res.poseLandmarks[0];
+            if ((lS && lS.visibility > 0.5) || (rS && rS.visibility > 0.5) || (n && n.visibility > 0.5)) {
+              det = distOK = true;
+              window.drawConnectors(ctx, res.poseLandmarks, window.POSE_CONNECTIONS, { color: '#10b981', lineWidth: 4 });
+              window.drawLandmarks(ctx, res.poseLandmarks, { color: '#10b981', lineWidth: 2, radius: 2 });
+            }
+          }
+          checkPass(det, det, distOK);
+        });
+        camera = new window.Camera(vid, { onFrame: async () => { if (pose && isActive) await pose.send({ image: vid }); }, width: 640, height: 480 });
+      }
+      camera.start().then(() => { if (isActive) setIsModelReady(true); });
+    };
+    initMediaPipe();
+
+    return () => {
+      isActive = false;
+      if (camera) camera.stop();
+      if (faceDetection) faceDetection.close();
+      if (pose) pose.close();
+      if (timerRef.current) clearInterval(timerRef.current);
+      if (notDetectedTimer) clearTimeout(notDetectedTimer);
+    };
+  }, [stage]);
+
+  const useDemoPhotos = () => {
+    stopCam();
+    const imgs = ANGLES.map(a => makeDemoPhoto(p, a.label));
+    photosRef.current = imgs;
+    setPhotos(imgs);
+    setAngleIdx(0);
+    angleRef.current = 0;
+    setStage('review');
+  };
+
+  const startCam = async () => {
+    setCamErr('');
+    setStage('opening');
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: { ideal: 1280 }, height: { ideal: 720 } } });
+      streamRef.current = stream;
+      photosRef.current = [];
+      setPhotos([]);
+      angleRef.current = 0;
+      setAngleIdx(0);
+      setCd(null);
+      setIsModelReady(false);
+      setPoorQuality(false);
+      setStage('capturing');
+      setTimeout(() => { if (videoRef.current) { videoRef.current.srcObject = stream; videoRef.current.play().catch(()=>{}); } }, 50);
+    } catch (e) {
+      const msg = e.name === 'NotAllowedError' ? 'Camera permission denied' :
+                  e.name === 'NotFoundError'   ? 'No camera found on this device' :
+                  e.name === 'NotReadableError' ? 'Camera is in use by another app' :
+                  'Camera unavailable';
+      setCamErr(msg + ' — tap "Use Demo Photos" to continue');
+      setStage('ready');
+    }
+  };
+
+  const snap = () => {
+    if (timerRef.current) { clearInterval(timerRef.current); timerRef.current = null; setCd(null); }
+    setIsDetected(false); setIsCentered(false); setIsGoodDistance(false);
+
+    const canvas = canvasRef.current, video = videoRef.current;
+    if (!canvas || !video) return;
+    canvas.width  = video.videoWidth  || 640;
+    canvas.height = video.videoHeight || 480;
+    canvas.getContext('2d').drawImage(video, 0, 0);
+    const url = canvas.toDataURL('image/jpeg', 0.85);
+    setFlash(true);
+    setTimeout(() => setFlash(false), 180);
+    const next = [...photosRef.current, url];
+    photosRef.current = next;
+    setPhotos([...next]);
+    const nextIdx = angleRef.current + 1;
+    if (nextIdx < ANGLES.length) {
+      angleRef.current = nextIdx;
+      setAngleIdx(nextIdx);
+    } else {
+      stopCam();
+      setStage('review');
+    }
+  };
+  snapRef.current = snap;
+
+  const analyze = async () => {
+    setStage('analyzing');
+    const msgs = ['Uploading photos securely…','Claude AI assessing healing stage…','Checking redness, swelling, crusting…','Generating clinical report for Dr. Mehta…'];
+    let mi = 0; setMsg(msgs[0]);
+    const iv = setInterval(() => { mi = Math.min(mi+1, msgs.length-1); setMsg(msgs[mi]); }, 2200);
+
+    const saveAndShow = (analysis, source) => {
+      clearInterval(iv);
+      const ci = {
+        id: `live-${Date.now()}`,
+        patient_id: patientId,
+        day_number: p.current_day,
+        status: analysis.status || p.status,
+        created_at: new Date().toISOString(),
+        image: photosRef.current[0] || null,
+        all_images: photosRef.current.slice(0, 3),
+        ai_analysis: analysis,
+      };
+      lsStore(ci);
+      setResult(analysis);
+      setStage('done');
+    };
+
+    try {
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 9000);
+      const resp = await fetch('/api/analyze-skin', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ images: photosRef.current, patientId, dayNumber: p.current_day }),
+        signal: ctrl.signal,
+      });
+      clearTimeout(timer);
+      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+      const { analysis } = await resp.json();
+      if (!analysis) throw new Error('empty');
+      saveAndShow(analysis, 'server');
+    } catch (err) {
+      const fallback = makeDemoAnalysisJS(patientId, p.current_day);
+      saveAndShow(fallback, 'demo');
+    }
+  };
+
+  if (!p) return null;
+
+  return (
+    <div className="h-screen bg-bg-primary flex flex-col">
+      <div className="border-b border-border px-4 py-3 flex items-center justify-between bg-bg-secondary">
+        <button onClick={() => { stopCam(); nav(`#/patient/${patientId}`); }} className="text-muted text-xl">←</button>
+        <p className="font-bold text-sm text-white">Clinical Photo Capture · Day {p.current_day}</p>
+        <div className="w-6"/>
+      </div>
+
+      {/* READY — entry point with two clear options */}
+      {(stage === 'ready' || stage === 'opening') && (
+        <div className="flex-1 flex flex-col items-center justify-center p-6 text-center">
+          <div className="text-6xl mb-4">📸</div>
+          <h2 className="text-2xl font-bold text-white mb-1">3 Recovery Photos</h2>
+          <p className="text-muted text-sm mb-2 max-w-xs">Front view + 2 profiles. AI assesses healing and sends a clinical report to Dr. Mehta.</p>
+          {camErr && (
+            <div className="w-full max-w-xs bg-yellow-dim border border-yellow/40 rounded-xl px-4 py-3 mb-4 text-left">
+              <p className="text-yellow text-xs font-bold mb-0.5">⚠ Camera issue</p>
+              <p className="text-white text-xs leading-relaxed">{camErr}</p>
+            </div>
+          )}
+          <div className="flex gap-4 mb-8 mt-2">
+            {ANGLES.map((a,i) => (
+              <div key={i} className="text-center">
+                <div className="w-12 h-12 rounded-full bg-bg-secondary border border-border flex items-center justify-center text-xl mb-1">{a.icon}</div>
+                <p className="text-xs text-muted">{a.label}</p>
+              </div>
+            ))}
+          </div>
+          <div className="w-full max-w-xs space-y-3">
+            <button onClick={startCam} disabled={stage==='opening'}
+              className="w-full bg-teal hover:brightness-110 disabled:opacity-60 text-white font-bold py-4 rounded-xl transition-all text-base flex items-center justify-center gap-2">
+              {stage === 'opening' ? <><span className="w-4 h-4 border-2 border-white border-t-transparent rounded-full spin inline-block"/>Opening camera…</> : <>📷 Open Camera</>}
+            </button>
+            <button onClick={useDemoPhotos}
+              className="w-full bg-bg-secondary border border-border hover:bg-bg-tertiary text-muted hover:text-white font-semibold py-3 rounded-xl transition-all text-sm">
+              Use Demo Photos (no camera)
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* CAPTURING — live video feed */}
+      {stage === 'capturing' && (
+        <div className="flex-1 relative overflow-hidden flex flex-col">
+          <div className="flex-1 relative">
+            <video ref={videoRef} autoPlay playsInline muted className="absolute inset-0 w-full h-full object-cover"/>
+            <canvas ref={canvasRef} width="640" height="480" className="absolute inset-0 w-full h-full object-cover z-10"/>
+            {flash && <div className="absolute inset-0 bg-white z-50 pointer-events-none"/>}
+            
+            {!isModelReady && (
+              <div className="absolute inset-0 bg-black/70 flex items-center justify-center z-20">
+                <p className="text-white text-lg font-bold flex items-center gap-2">
+                   <span className="w-5 h-5 border-2 border-teal border-t-transparent rounded-full spin inline-block"/>
+                   Initializing AI Tracking...
+                </p>
+              </div>
+            )}
+
+            {/* Angle dots + instructions */}
+            <div className="absolute top-0 left-0 right-0 z-20 p-4 bg-gradient-to-b from-black/70 to-transparent">
+              <div className="flex justify-center gap-2 mb-2">
+                {ANGLES.map((_,i) => (
+                  <div key={i} className={`w-2.5 h-2.5 rounded-full transition-all ${i < angleIdx ? 'bg-green' : i === angleIdx ? 'bg-teal' : 'bg-white/30'}`}/>
+                ))}
+              </div>
+              <p className="text-center font-bold text-white">{ANGLES[angleIdx].label}</p>
+              <p className="text-center text-white/70 text-sm">{ANGLES[angleIdx].instruction}</p>
+            </div>
+
+            {/* Real-time AI Badges */}
+            {isModelReady && (
+              <div className="absolute left-4 z-20 flex flex-col gap-2" style={{top:'25%'}}>
+                <div className={`px-3 py-1.5 rounded-full text-xs font-bold text-white shadow-lg transition-colors ${isDetected ? 'bg-green/90' : 'bg-red/90'}`}>
+                  {isDetected ? '✓ Subject Detected' : '✗ Subject Missing'}
+                </div>
+                <div className={`px-3 py-1.5 rounded-full text-xs font-bold text-white shadow-lg transition-colors ${isCentered ? 'bg-green/90' : 'bg-red/90'}`}>
+                  {isCentered ? '✓ Centered' : '✗ Please Center'}
+                </div>
+                <div className={`px-3 py-1.5 rounded-full text-xs font-bold text-white shadow-lg transition-colors ${isGoodDistance ? 'bg-green/90' : 'bg-red/90'}`}>
+                  {isGoodDistance ? '✓ Distance OK' : '✗ Adjust Distance'}
+                </div>
+                {poorQuality && !isDetected && (
+                  <div className="px-3 py-2 mt-2 rounded-xl text-xs font-bold text-white bg-yellow-600/90 shadow-lg border border-yellow-400 fade-up">
+                    ⚠️ Can't see clearly. Clean camera lens & check lighting!
+                  </div>
+                )}
+              </div>
+            )}
+            
+            {/* Auto-Capture Countdown */}
+            {countdown !== null && (
+              <div className="absolute inset-0 bg-black/40 flex items-center justify-center z-30 pointer-events-none">
+                <div className="bg-bg-secondary/90 border-2 border-teal rounded-3xl p-8 flex flex-col items-center text-center scale-in">
+                   <p className="text-teal font-bold text-lg mb-2">Perfect!</p>
+                   <p className="text-white text-sm mb-4">Hold still, auto-capturing...</p>
+                   <div className="text-8xl font-black text-white" style={{textShadow:'0 0 40px rgba(2,128,144,0.9)'}}>{countdown}</div>
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* Bottom Control Bar */}
+          <div className="bg-black p-6 flex justify-center items-center z-20 border-t border-border">
+            <button onClick={snap} disabled={!(isDetected && isCentered && isGoodDistance) || !isModelReady || countdown !== null}
+              className={`w-20 h-20 rounded-full border-4 flex items-center justify-center transition-all ${
+                (isDetected && isCentered && isGoodDistance) && isModelReady ? 'border-teal opacity-100' : 'border-muted opacity-40 cursor-not-allowed'
+              }`}>
+              <div className={`w-16 h-16 rounded-full ${(isDetected && isCentered && isGoodDistance) && isModelReady ? 'bg-teal' : 'bg-muted'}`}/>
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* REVIEW */}
+      {stage === 'review' && (
+        <div className="flex-1 flex flex-col p-5 overflow-y-auto">
+          <div className="flex items-center justify-between mb-1">
+            <h2 className="text-xl font-bold text-white">Review Photos</h2>
+            <span className="text-xs text-teal font-bold bg-teal-dim px-2 py-1 rounded-full">{photos.length}/3 captured</span>
+          </div>
+          <p className="text-muted text-sm mb-5">Looks good? Send to Dr. Mehta for AI analysis.</p>
+          <div className="grid grid-cols-3 gap-3 mb-6">
+            {ANGLES.map((a,i) => (
+              <div key={i} className="text-center">
+                <div className={`rounded-xl overflow-hidden border-2 mb-1.5 aspect-square ${photos[i] ? 'border-teal/40' : 'border-dashed border-border bg-bg-secondary'}`}>
+                  {photos[i]
+                    ? <img src={photos[i]} className="w-full h-full object-cover"/>
+                    : <div className="w-full h-full flex items-center justify-center text-2xl text-muted">{a.icon}</div>
+                  }
+                </div>
+                <p className="text-xs text-muted">{a.label}</p>
+              </div>
+            ))}
+          </div>
+          <div className="space-y-3 mt-auto">
+            <button onClick={analyze}
+              className="w-full bg-teal hover:brightness-110 text-white font-bold py-4 rounded-xl transition-all flex items-center justify-center gap-2 text-base">
+              <span>🔬</span> Send for AI Analysis
+            </button>
+            <button onClick={() => { photosRef.current=[]; setPhotos([]); angleRef.current=0; setAngleIdx(0); setDetect(0); setCd(null); setStage('ready'); }}
+              className="w-full bg-bg-secondary border border-border text-white font-semibold py-3 rounded-xl hover:bg-bg-tertiary transition-all text-sm">
+              Retake Photos
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* ANALYZING */}
+      {stage === 'analyzing' && (
+        <div className="flex-1 flex flex-col items-center justify-center p-6 text-center">
+          {photos[0] && (
+            <div className="relative mb-6">
+              <img src={photos[0]} className="w-40 h-40 rounded-2xl object-cover border-2 border-teal/40" style={{filter:'brightness(0.9)'}}/>
+              <div className="absolute inset-0 rounded-2xl border-2 border-teal pulse"/>
+              <div className="absolute -bottom-3 left-1/2 -translate-x-1/2 bg-teal text-white text-xs font-bold px-3 py-1 rounded-full whitespace-nowrap">
+                🔬 AI analyzing healing…
+              </div>
+            </div>
+          )}
+          <h2 className="text-xl font-bold text-white mb-2 mt-4">Claude AI Analyzing</h2>
+          <p className="text-muted text-sm max-w-xs">{analyzeMsg}</p>
+          <div className="mt-5 w-8 h-8 rounded-full border-2 border-teal border-t-transparent spin"/>
+        </div>
+      )}
+
+      {/* DONE — patient-friendly summary, NO clinical actions */}
+      {stage === 'done' && result && (
+        <div className="flex-1 flex flex-col items-center justify-center p-6">
+          <div className="w-20 h-20 rounded-full bg-green-dim border-2 border-green flex items-center justify-center mb-5 scale-in">
+            <svg className="w-10 h-10 text-green" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M5 13l4 4L19 7"/>
+            </svg>
+          </div>
+          <h2 className="text-2xl font-bold text-white mb-1 fade-up">Check-in Complete!</h2>
+          <p className="text-muted text-sm mb-6 fade-up">Photos sent to Dr. Mehta at Glow Skin Clinic</p>
+
+          <div className="w-full max-w-sm space-y-3 fade-up">
+            {/* Photo + friendly patient message */}
+            <div className="flex gap-4 bg-bg-secondary border border-border rounded-2xl p-4">
+              {photos[0]
+                ? <img src={photos[0]} className="w-20 h-20 rounded-xl object-cover border border-border flex-shrink-0"/>
+                : <div className="w-20 h-20 rounded-xl bg-bg-tertiary border border-border flex-shrink-0"/>
+              }
+              <div className="flex-1 min-w-0">
+                <p className="text-xs font-bold text-muted tracking-widest mb-2">FROM NURSE AISHA</p>
+                <p className="text-white text-sm leading-relaxed">
+                  {result.patient_summary || "Your photos are safely with Dr. Mehta for review."}
+                </p>
+                {result.status && <div className="mt-3"><StatusPill status={result.status} size="sm"/></div>}
+              </div>
+            </div>
+
+            {/* Mini recovery stats — no clinical actions */}
+            {result.healing_assessment && (
+              <div className="bg-bg-secondary border border-border rounded-2xl p-4">
+                <p className="text-xs font-bold text-muted tracking-widest mb-3">AI RECOVERY SCAN</p>
+                <div className="grid grid-cols-3 gap-2 text-center">
+                  {[
+                    { label:'Redness', val: ['None','Mild','Moderate','Severe'][result.healing_assessment.erythema ?? 0] ?? '—' },
+                    { label:'Swelling', val: ['None','Mild','Moderate','Severe'][result.healing_assessment.swelling ?? 0] ?? '—' },
+                    { label:'Healing', val: result.comparison?.recovery_change_percent != null ? `${result.comparison.recovery_change_percent}%` : '—' },
+                  ].map((s,i) => (
+                    <div key={i} className="bg-bg-tertiary rounded-xl p-2.5">
+                      <p className="text-base font-bold text-white">{s.val}</p>
+                      <p className="text-xs text-muted">{s.label}</p>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            <p className="text-xs text-muted text-center">Dr. Mehta will review your full AI recovery report</p>
+            <button onClick={() => nav(`#/patient/${patientId}`)}
+              className="w-full bg-bg-secondary border border-border hover:bg-bg-tertiary text-white font-bold py-3 rounded-xl transition-all">
+              Back to Profile
+            </button>
+            <button onClick={() => nav('#/doctor')}
+              className="w-full bg-teal-dim border border-teal/40 hover:border-teal text-teal font-bold py-3 rounded-xl transition-all text-sm">
+              🩺 Open Doctor Dashboard →
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ─────────────────────────────────────────────────────────────
+// SERVER CHECK-INS HOOK — polls every 8s, merges with demo history
+// ─────────────────────────────────────────────────────────────
+function useCheckIns(patientId) {
+  const [cis, setCis] = useState([]);
+  const load = useCallback(async () => {
+    const fresh = await fetchCheckIns(patientId);
+    const hist  = patientId ? DEMO_HISTORY.filter(d => d.patient_id === patientId) : DEMO_HISTORY;
+    // Sort newest first, then dedup by id AND by (patient+day) — live check-ins win over demo history
+    const sorted = [...fresh, ...hist].sort((a,b) => new Date(b.created_at) - new Date(a.created_at));
+    const seenId  = new Set();
+    const seenDay = new Set();
+    setCis(sorted.filter(c => {
+      if (seenId.has(c.id)) return false;
+      seenId.add(c.id);
+      const dk = `${c.patient_id||patientId}-${c.day_number}`;
+      if (seenDay.has(dk)) return false;
+      seenDay.add(dk);
+      return true;
+    }));
+  }, [patientId]);
+  useEffect(() => { load(); const t = setInterval(load, 8000); return () => clearInterval(t); }, [load]);
+  return { cis, reload: load };
+}
+
+// ─────────────────────────────────────────────────────────────
+// DOCTOR SIDEBAR
+// ─────────────────────────────────────────────────────────────
+function Sidebar({ current }) {
+  const { cis } = useCheckIns();
+  const alertCount = (() => {
+    const seen = new Set(); let n = 0;
+    for (const ci of cis) if (!seen.has(ci.patient_id) && ci.ai_analysis?.needs_doctor_attention) { n++; seen.add(ci.patient_id); }
+    return n;
+  })();
+  const items = [
+    { href:'#/doctor',          label:'Overview', icon:'📊' },
+    { href:'#/doctor/patients', label:'Patients', icon:'👥' },
+    { href:'#/doctor/alerts',   label:'Alerts',   icon:'🚨', badge:alertCount },
+  ];
+  return (
+    <aside className="flex-shrink-0 bg-bg-secondary border-r border-border flex flex-col h-screen" style={{width:224}}>
+      <div className="p-5 border-b border-border">
+        <h1 className="text-xl font-black">CareCompanion</h1>
+        <p className="text-xs text-muted mt-0.5">Post-Laser Recovery AI</p>
+      </div>
+      <div className="px-4 py-3 border-b border-border">
+        <p className="text-xs text-muted">Logged in as</p>
+        <p className="font-semibold text-white text-sm">Dr. Priya Mehta</p>
+        <p className="text-xs text-muted">Dermatologist · Glow Skin Clinic</p>
+      </div>
+      <nav className="flex-1 p-3">
+        <ul className="space-y-0.5">
+          {items.map(item => {
+            const active = current === item.href || (item.href !== '#/doctor' && current.startsWith(item.href));
+            return (
+              <li key={item.href}>
+                <a href={item.href} className={`flex items-center gap-3 px-3 py-2.5 rounded-xl transition-colors no-underline ${active ? 'bg-teal-dim text-teal' : 'text-muted hover:bg-bg-tertiary hover:text-white'}`}>
+                  <span>{item.icon}</span>
+                  <span className="flex-1 text-sm font-medium">{item.label}</span>
+                  {item.badge > 0 && <span className="bg-red text-white text-xs font-bold px-1.5 py-0.5 rounded-full min-w-[20px] text-center">{item.badge}</span>}
+                </a>
+              </li>
+            );
+          })}
+        </ul>
+      </nav>
+      <div className="p-4 border-t border-border text-center">
+        <a href="#/" className="text-xs text-muted hover:text-white">← Home</a>
+        <p className="text-xs text-muted mt-1">Powered by Claude AI</p>
+      </div>
+    </aside>
+  );
+}
+function DoctorLayout({ children, current }) {
+  return (
+    <div className="flex h-screen bg-bg-primary overflow-hidden">
+      <Sidebar current={current}/>
+      <main className="flex-1 overflow-y-auto">{children}</main>
+    </div>
+  );
+}
+
+// ─────────────────────────────────────────────────────────────
+// DOCTOR OVERVIEW
+// ─────────────────────────────────────────────────────────────
+function DoctorOverview() {
+  const { cis, reload } = useCheckIns();
+  const [clearing, setClearing] = useState(false);
+  const alertCount = (() => { const s = new Set(); let n=0; for (const ci of cis) if (!s.has(ci.patient_id) && ci.ai_analysis?.needs_doctor_attention) { n++; s.add(ci.patient_id); } return n; })();
+  const todayCount = cis.filter(ci => {
+    const d = new Date(ci.created_at); d.setHours(0,0,0,0);
+    const t = new Date(); t.setHours(0,0,0,0);
+    return d.getTime() === t.getTime();
+  }).length;
+
+  const handleClear = async () => {
+    if (!confirm('Clear all live check-ins? Demo history will remain.')) return;
+    setClearing(true);
+    await clearAllCheckins();
+    await reload();
+    setClearing(false);
+  };
+
+  return (
+    <div className="p-8">
+      <div className="flex items-start justify-between mb-1">
+        <h1 className="text-3xl font-black text-white">Overview</h1>
+        <button onClick={handleClear} disabled={clearing}
+          className="text-xs text-muted hover:text-red border border-border hover:border-red/40 px-3 py-1.5 rounded-lg transition-all">
+          {clearing ? 'Clearing…' : '🗑 Clear Check-ins'}
+        </button>
+      </div>
+      <p className="text-muted mb-8">Dr. Priya Mehta · Glow Skin Clinic · Post-Laser Recovery</p>
+
+      <div className="bg-teal-dim border border-teal/30 rounded-2xl p-5 mb-8 flex items-center justify-between">
+        <div>
+          <p className="text-xs font-bold text-teal tracking-widest mb-1">DEMO</p>
+          <p className="text-white text-sm">Start a patient check-in to see live AI recovery analysis appear here</p>
+        </div>
+        <a href="#/patient" className="bg-teal hover:brightness-110 text-white font-bold px-5 py-2.5 rounded-xl text-sm no-underline whitespace-nowrap ml-4">
+          📱 Patient App →
+        </a>
+      </div>
+
+      <div className="grid grid-cols-2 xl:grid-cols-4 gap-4 mb-8">
+        {[
+          { label:'Active Patients', value:3,         icon:'👥' },
+          { label:"Today's Check-ins", value:todayCount, icon:'📋' },
+          { label:'Active Alerts',   value:alertCount, icon:'🚨', warn:alertCount > 0 },
+          { label:'Avg Adherence',   value:'83%',      icon:'✅' },
+        ].map(s => (
+          <div key={s.label} className={`border rounded-xl p-5 ${s.warn ? 'bg-red-dim border-red/40' : 'bg-bg-secondary border-border'}`}>
+            <div className="flex items-center justify-between">
+              <div>
+                <p className="text-muted text-xs mb-1">{s.label}</p>
+                <p className={`text-3xl font-bold ${s.warn ? 'text-red' : 'text-white'}`}>{s.value}</p>
+              </div>
+              <span className="text-3xl">{s.icon}</span>
+            </div>
+          </div>
+        ))}
+      </div>
+
+      <div className="bg-bg-secondary border border-border rounded-2xl p-6">
+        <h2 className="text-lg font-bold text-white mb-4">Recent Check-ins</h2>
+        {cis.length === 0 && <p className="text-muted text-sm">No check-ins yet — start the patient demo!</p>}
+        <div className="space-y-3">
+          {cis.slice(0,6).map(ci => {
+            const pt = PATIENTS[ci.patient_id];
+            const isNew = !ci.id.startsWith('dh');
+            return (
+              <a key={ci.id} href={`#/doctor/patients/${ci.patient_id}`}
+                className="flex items-center gap-4 bg-bg-primary hover:bg-bg-tertiary border border-border hover:border-teal/40 rounded-xl p-3.5 transition-all no-underline">
+                <div className="w-12 h-12 rounded-xl overflow-hidden border border-border flex-shrink-0">
+                  {ci.image
+                    ? <img src={ci.image} className="w-full h-full object-cover"/>
+                    : <div className="w-full h-full flex items-center justify-center text-sm font-bold" style={{backgroundColor:(pt?.color||'#028090')+'22',color:pt?.color||'#028090'}}>{pt?.initials}</div>
+                  }
+                </div>
+                <div className="flex-1 min-w-0">
+                  <div className="flex items-center gap-2 mb-0.5">
+                    <p className="font-semibold text-white text-sm">{pt?.name || 'Patient'}</p>
+                    {isNew && <span className="bg-teal text-white text-xs font-bold px-1.5 py-0.5 rounded-full">NEW</span>}
+                    {ci.ai_analysis?.needs_doctor_attention && <span className="bg-red-dim border border-red/30 text-red text-xs font-bold px-1.5 py-0.5 rounded-full">⚠ Review</span>}
+                  </div>
+                  <p className="text-xs text-muted">Day {ci.day_number} · {timeAgo(ci.created_at)}</p>
+                  <p className="text-xs text-muted mt-0.5 truncate">{ci.ai_analysis?.clinical_assessment?.slice(0,80)}…</p>
+                </div>
+                <StatusPill status={ci.status} size="sm"/>
+              </a>
+            );
+          })}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ─────────────────────────────────────────────────────────────
+// PATIENTS TABLE
+// ─────────────────────────────────────────────────────────────
+function DoctorPatients() {
+  return (
+    <div className="p-8">
+      <h1 className="text-3xl font-black text-white mb-6">Patients</h1>
+      <div className="bg-bg-secondary border border-border rounded-2xl overflow-hidden">
+        <table className="w-full">
+          <thead className="bg-bg-tertiary border-b border-border">
+            <tr>{['Patient','Treatment','Day','Status','Adherence',''].map(h => (
+              <th key={h} className="px-5 py-3 text-left text-xs font-bold text-muted uppercase tracking-wider">{h}</th>
+            ))}</tr>
+          </thead>
+          <tbody>
+            {Object.values(PATIENTS).map(pt => (
+              <tr key={pt.id} className="border-b border-border last:border-0 hover:bg-bg-tertiary transition-colors">
+                <td className="px-5 py-4">
+                  <div className="flex items-center gap-3">
+                    <Avatar patient={pt} size={36}/>
+                    <div>
+                      <p className="font-semibold text-white text-sm">{pt.name}</p>
+                      <p className="text-xs text-muted">{pt.age}y · {pt.gender}</p>
+                    </div>
+                  </div>
+                </td>
+                <td className="px-5 py-4 text-muted text-sm max-w-xs truncate">{pt.treatment}</td>
+                <td className="px-5 py-4 text-white font-semibold">Day {pt.current_day}</td>
+                <td className="px-5 py-4"><StatusPill status={pt.status} size="sm"/></td>
+                <td className="px-5 py-4">
+                  <div className="flex items-center gap-2">
+                    <div className="w-20 h-1.5 bg-bg-tertiary rounded-full overflow-hidden">
+                      <div className="h-full bg-teal rounded-full" style={{width:`${pt.adherence}%`}}/>
+                    </div>
+                    <span className="text-white text-sm font-semibold">{pt.adherence}%</span>
+                  </div>
+                </td>
+                <td className="px-5 py-4">
+                  <a href={`#/doctor/patients/${pt.id}`} className="text-teal hover:underline text-sm font-medium">View →</a>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
+// ─────────────────────────────────────────────────────────────
+// PATIENT DETAIL — full clinical view
+// ─────────────────────────────────────────────────────────────
+function DoctorPatientDetail({ patientId }) {
+  const pt = PATIENTS[patientId];
+  const { cis } = useCheckIns(patientId);
+  const [modal, setModal] = useState(null);
+  if (!pt) return <div className="p-8 text-muted">Patient not found</div>;
+
+  const latestStatus = cis[0]?.status || pt.status;
+  const r = 22, C = 2*Math.PI*r;
+
+  return (
+    <div className="p-8">
+      {modal && <PhotoModal src={modal.src} caption={modal.caption} onClose={() => setModal(null)}/>}
+      <a href="#/doctor/patients" className="text-teal text-sm hover:underline mb-4 inline-block">← All Patients</a>
+
+      {/* Header */}
+      <div className="flex items-start justify-between mb-7">
+        <div className="flex items-center gap-4">
+          <Avatar patient={pt} size={60}/>
+          <div>
+            <h1 className="text-3xl font-black text-white">{pt.name}</h1>
+            <p className="text-muted text-sm mt-0.5">{pt.age}y · {pt.gender} · {pt.phone}</p>
+          </div>
+        </div>
+        <div className="flex items-center gap-3">
+          <StatusPill status={latestStatus} size="lg"/>
+        </div>
+      </div>
+
+      {/* Info */}
+      <div className="grid grid-cols-1 xl:grid-cols-3 gap-5 mb-8">
+        <div className="xl:col-span-2 bg-bg-secondary border border-border rounded-2xl p-5">
+          <h3 className="font-bold text-white mb-3">Treatment Plan</h3>
+          <p className="text-teal font-semibold text-sm mb-2">{pt.treatment}</p>
+          <p className="text-muted text-sm mb-4">{pt.treatment_desc}</p>
+          <div className="space-y-2 mb-5">
+            {pt.drugs.map((d,i) => (
+              <div key={i} className="border-l-4 border-teal pl-4 py-1">
+                <p className="font-semibold text-white text-sm">{d.name}</p>
+                <p className="text-xs text-muted">{d.freq}</p>
+              </div>
+            ))}
+          </div>
+          {/* Skin & Acne History */}
+          {pt.fitzpatrick && (
+            <p className="text-xs text-muted mb-3">Fitzpatrick {pt.fitzpatrick} · {pt.skin_type}</p>
+          )}
+          {pt.acne_history && (
+            <div className="bg-bg border border-border rounded-xl p-4 space-y-2">
+              <p className="text-xs text-muted font-bold tracking-widest mb-2">SKIN HISTORY</p>
+              {pt.acne_history.grade && (
+                <div className="flex gap-2 items-start">
+                  <span className="text-xs text-teal font-semibold w-24 shrink-0">Diagnosis</span>
+                  <span className="text-xs text-white">{pt.acne_history.grade}</span>
+                </div>
+              )}
+              {pt.acne_history.duration && (
+                <div className="flex gap-2 items-start">
+                  <span className="text-xs text-teal font-semibold w-24 shrink-0">Duration</span>
+                  <span className="text-xs text-white">{pt.acne_history.duration}</span>
+                </div>
+              )}
+              {pt.acne_history.type && (
+                <div className="flex gap-2 items-start">
+                  <span className="text-xs text-teal font-semibold w-24 shrink-0">Pattern</span>
+                  <span className="text-xs text-white">{pt.acne_history.type}</span>
+                </div>
+              )}
+              {pt.acne_history.treatments && (
+                <div className="flex gap-2 items-start">
+                  <span className="text-xs text-teal font-semibold w-24 shrink-0">Prior Rx</span>
+                  <span className="text-xs text-white">{pt.acne_history.treatments}</span>
+                </div>
+              )}
+              {pt.acne_history.current && (
+                <div className="flex gap-2 items-start">
+                  <span className="text-xs text-teal font-semibold w-24 shrink-0">Current</span>
+                  <span className="text-xs text-white">{pt.acne_history.current}</span>
+                </div>
+              )}
+              {pt.acne_history.warning && (
+                <div className="mt-2 bg-yellow-900/30 border border-yellow-600/40 rounded-lg px-3 py-2">
+                  <p className="text-xs text-yellow-400">⚠️ {pt.acne_history.warning}</p>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+        <div className="bg-bg-secondary border border-border rounded-2xl p-5">
+          <h3 className="font-bold text-white mb-4">Stats</h3>
+          <div className="flex items-center gap-3 mb-4">
+            <div className="relative w-14 h-14">
+              <svg className="w-full h-full -rotate-90" viewBox="0 0 60 60">
+                <circle cx="30" cy="30" r={r} fill="none" stroke="#1a3050" strokeWidth="5"/>
+                <circle cx="30" cy="30" r={r} fill="none" stroke="#028090" strokeWidth="5"
+                  strokeDasharray={`${(pt.adherence/100)*C*2} ${C*2}`} strokeLinecap="round"/>
+              </svg>
+              <div className="absolute inset-0 flex items-center justify-center">
+                <span className="text-xs font-bold text-teal">{pt.adherence}%</span>
+              </div>
+            </div>
+            <div>
+              <p className="text-2xl font-bold text-white">{pt.adherence}%</p>
+              <p className="text-xs text-muted">adherence</p>
+            </div>
+          </div>
+          <div className="border-t border-border pt-3 space-y-2">
+            <div><p className="text-xs text-muted">Current day</p><p className="text-2xl font-bold text-white">Day {pt.current_day}</p></div>
+            <div><p className="text-xs text-muted">Next check-in</p><p className="text-sm font-semibold text-teal">{pt.next_checkin}</p></div>
+            <div><p className="text-xs text-muted">Started</p><p className="text-sm text-white">{pt.started}</p></div>
+          </div>
+        </div>
+      </div>
+
+      {/* Check-in history */}
+      <div>
+        <h2 className="text-xl font-bold text-white mb-4">Check-in History &amp; AI Analysis</h2>
+        {cis.length === 0 && (
+          <div className="bg-bg-secondary border border-dashed border-border rounded-2xl p-10 text-center">
+            <p className="text-muted">No check-ins yet.</p>
+            <a href={`#/patient/${patientId}/call`} className="text-teal text-sm hover:underline mt-2 inline-block">Start first check-in →</a>
+          </div>
+        )}
+        <div className="space-y-5">
+          {cis.map(ci => {
+            const ai = ci.ai_analysis;
+            const isLive = !ci.id.startsWith('dh');
+            const needsAction = ai?.needs_doctor_attention || ai?.suggested_actions?.some(a => a.priority === 'high');
+            const borderCls = ci.status === 'red' ? 'border-red/50' : ci.status === 'yellow' ? 'border-yellow/40' : isLive ? 'border-teal/40' : 'border-border';
+            const headerBg  = ci.status === 'red' ? 'bg-red-dim' : ci.status === 'yellow' ? 'bg-yellow-dim' : isLive ? 'bg-teal-dim' : 'bg-bg-secondary';
+
+            return (
+              <div key={ci.id} className={`border ${borderCls} rounded-2xl overflow-hidden`}>
+                {/* Card header */}
+                <div className={`px-5 py-3.5 flex items-center justify-between ${headerBg}`}>
+                  <div className="flex items-center gap-3">
+                    {isLive && <span className="bg-teal text-white text-xs font-bold px-2 py-0.5 rounded-full">NEW</span>}
+                    <div>
+                      <p className="font-bold text-white">Day {ci.day_number} Check-in</p>
+                      <p className="text-xs text-muted">
+                        {new Date(ci.created_at).toLocaleDateString('en-IN',{day:'numeric',month:'short',year:'numeric'})} · {timeAgo(ci.created_at)}
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    {needsAction && <span className="bg-red-dim border border-red/40 text-red text-xs font-bold px-2 py-1 rounded-full">⚠ Doctor Review</span>}
+                    <StatusPill status={ci.status} size="sm"/>
+                  </div>
+                </div>
+
+                {/* Card body */}
+                <div className="p-5 bg-bg-primary">
+                  <div className="flex gap-5">
+                    {/* Photos — 3 thumbnails if live, avatar placeholder if historical */}
+                    <div className="flex-shrink-0 w-24">
+                      {ci.all_images?.length > 0 ? (
+                        <div className="space-y-2">
+                          {ci.all_images.slice(0,3).map((img,i) => (
+                            <button key={i}
+                              onClick={() => setModal({ src:img, caption:`${pt.name} · Day ${ci.day_number} · ${ANGLES[i]?.label}` })}
+                              className="w-full aspect-square rounded-xl overflow-hidden border border-border hover:border-teal transition-all group relative block">
+                              <img src={img} className="w-full h-full object-cover group-hover:scale-105 transition-transform"/>
+                              <div className="absolute inset-0 bg-black/0 group-hover:bg-black/20 transition-all flex items-center justify-center">
+                                <span className="opacity-0 group-hover:opacity-100 text-white text-xs font-bold">🔍</span>
+                              </div>
+                            </button>
+                          ))}
+                          <p className="text-xs text-muted text-center">Click to zoom</p>
+                        </div>
+                      ) : ci.image ? (
+                        <div>
+                          <button onClick={() => setModal({ src:ci.image, caption:`${pt.name} · Day ${ci.day_number}` })}
+                            className="w-full aspect-square rounded-xl overflow-hidden border border-border hover:border-teal transition-all group relative block mb-1">
+                            <img src={ci.image} className="w-full h-full object-cover"/>
+                            <div className="absolute inset-0 bg-black/0 group-hover:bg-black/30 flex items-center justify-center">
+                              <span className="opacity-0 group-hover:opacity-100 text-white text-xs font-bold">🔍</span>
+                            </div>
+                          </button>
+                          <p className="text-xs text-muted text-center">Click to zoom</p>
+                        </div>
+                      ) : (
+                        <div className="w-full aspect-square rounded-xl border border-dashed border-border bg-bg-secondary flex flex-col items-center justify-center gap-1">
+                          <div className="w-8 h-8 rounded-full flex items-center justify-center text-xs font-bold"
+                            style={{backgroundColor:pt.color+'20',color:pt.color}}>{pt.initials}</div>
+                          <p className="text-xs text-muted text-center leading-tight">Historical</p>
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Analysis */}
+                    <div className="flex-1 min-w-0 space-y-4">
+
+                      {/* Healing grid — always shown */}
+                      {ai?.healing_assessment && (
+                        <div>
+                          <p className="text-xs font-bold text-muted tracking-widest mb-2">HEALING ASSESSMENT</p>
+                          <HealingGrid data={ai.healing_assessment}/>
+                        </div>
+                      )}
+
+                      {/* Recovery progress */}
+                      {ai?.comparison && (
+                        <div>
+                          <p className="text-xs font-bold text-muted tracking-widest mb-2">RECOVERY PROGRESS</p>
+                          <RecoveryBadges comparison={ai.comparison}/>
+                          {ai.comparison.recovery_note && (
+                            <p className="text-xs text-muted mt-1.5 italic">{ai.comparison.recovery_note}</p>
+                          )}
+                        </div>
+                      )}
+
+                      {/* AI clinical analysis — always shown, full text */}
+                      <div>
+                        <p className="text-xs font-bold text-muted tracking-widest mb-2">AI CLINICAL ANALYSIS</p>
+                        <div className="bg-bg-secondary rounded-xl p-4">
+                          <p className="text-white text-sm leading-relaxed">{ai?.clinical_assessment || 'No analysis available.'}</p>
+                          {ai?.status_reasoning && (
+                            <p className="text-xs text-muted mt-2 pt-2 border-t border-border italic">{ai.status_reasoning}</p>
+                          )}
+                        </div>
+                      </div>
+
+                      {/* Attribute tags */}
+                      {ai && (ai.dryness || ai.inflammation_level || ai.pih_risk || ai.texture_improvement) && (
+                        <div className="flex gap-2 flex-wrap">
+                          {[
+                            ai.dryness && ai.dryness !== 'none' && `Dryness: ${ai.dryness}`,
+                            ai.inflammation_level && `Inflammation: ${ai.inflammation_level}`,
+                            ai.pih_risk && `PIH risk: ${ai.pih_risk}`,
+                            ai.texture_improvement && ai.texture_improvement !== 'none' && `Texture: ${ai.texture_improvement}`,
+                          ].filter(Boolean).map((tag,i) => (
+                            <span key={i} className="bg-bg-secondary border border-border rounded-full text-xs px-3 py-1 text-muted">{tag}</span>
+                          ))}
+                        </div>
+                      )}
+
+                      {/* Suggested actions — ONLY when doctor attention flagged */}
+                      {needsAction && ai?.suggested_actions?.length > 0 && (
+                        <div>
+                          <p className="text-xs font-bold text-muted tracking-widest mb-2">SUGGESTED ACTIONS</p>
+                          <div className="space-y-2">
+                            {ai.suggested_actions.map((a,i) => (
+                              <div key={i} className={`flex items-start gap-3 p-3 rounded-xl border ${a.priority === 'high' ? 'border-red/40 bg-red-dim' : 'border-border bg-bg-secondary'}`}>
+                                <span className={`mt-0.5 flex-shrink-0 ${a.priority === 'high' ? 'text-red' : 'text-teal'}`}>{a.priority === 'high' ? '⚠' : '•'}</span>
+                                <div className="flex-1">
+                                  <p className="text-white text-sm">{a.action}</p>
+                                  <span className={`text-xs px-2 py-0.5 rounded-full mt-1 inline-block ${a.priority === 'high' ? 'bg-red-dim text-red' : 'bg-bg-tertiary text-muted'}`}>{a.priority}</span>
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+
+                      {/* All good */}
+                      {!needsAction && (
+                        <div className="flex items-center gap-2 text-green text-sm">
+                          <span>✓</span>
+                          <span>No clinical intervention required — routine monitoring</span>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ─────────────────────────────────────────────────────────────
+// ALERTS
+// ─────────────────────────────────────────────────────────────
+function DoctorAlerts() {
+  const { cis } = useCheckIns();
+  const seen = new Set();
+  const alerts = cis.filter(ci => {
+    if (!seen.has(ci.patient_id) && ci.ai_analysis?.needs_doctor_attention) { seen.add(ci.patient_id); return true; }
+    return false;
+  });
+  return (
+    <div className="p-8">
+      <h1 className="text-3xl font-black text-white mb-1">Active Alerts</h1>
+      <p className="text-muted mb-8 text-sm">Cases where AI flagged a clinical concern requiring your review</p>
+      {alerts.length === 0 && (
+        <div className="bg-bg-secondary border border-dashed border-border rounded-2xl p-12 text-center">
+          <div className="text-5xl mb-4">✅</div>
+          <p className="font-bold text-xl text-white mb-2">All clear</p>
+          <p className="text-muted text-sm">No patients require attention right now.</p>
+        </div>
+      )}
+      <div className="space-y-5">
+        {alerts.map(ci => {
+          const pt = PATIENTS[ci.patient_id];
+          const ai = ci.ai_analysis;
+          const highActions = ai?.suggested_actions?.filter(a => a.priority === 'high') || [];
+          return (
+            <div key={ci.id} className={`border-2 ${ci.status === 'red' ? 'border-red' : 'border-yellow'} rounded-2xl overflow-hidden`}>
+              <div className={`${ci.status === 'red' ? 'bg-red-dim' : 'bg-yellow-dim'} px-6 py-4 flex items-center justify-between`}>
+                <div className="flex items-center gap-4">
+                  <Avatar patient={pt} size={48}/>
+                  <div>
+                    <h3 className="text-xl font-bold text-white">{pt?.name}</h3>
+                    <p className="text-sm text-muted">{pt?.treatment} · Day {ci.day_number}</p>
+                  </div>
+                </div>
+                <StatusPill status={ci.status} size="md"/>
+              </div>
+              <div className="px-6 py-5 bg-bg-primary">
+                <div className="flex gap-5">
+                  {(ci.image || ci.all_images?.[0]) && (
+                    <div className="flex-shrink-0">
+                      <img src={ci.image || ci.all_images[0]} className="w-24 h-24 rounded-xl border border-border object-cover"/>
+                      <p className="text-xs text-muted text-center mt-1">Day {ci.day_number}</p>
+                    </div>
+                  )}
+                  <div className="flex-1">
+                    <div className="bg-bg-secondary rounded-xl p-4 mb-4">
+                      <p className="text-xs font-bold text-muted tracking-widest mb-2">AI CLINICAL ANALYSIS</p>
+                      <p className="text-white text-sm leading-relaxed">{ai?.clinical_assessment}</p>
+                    </div>
+                    {highActions.length > 0 && (
+                      <div>
+                        <p className="text-xs font-bold text-muted tracking-widest mb-2">REQUIRED ACTIONS</p>
+                        <div className="space-y-2">
+                          {highActions.map((a,i) => (
+                            <div key={i} className="flex items-start gap-3 p-3 bg-red-dim border border-red/30 rounded-xl">
+                              <span className="text-red flex-shrink-0 mt-0.5">⚠</span>
+                              <p className="text-white text-sm">{a.action}</p>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                </div>
+                <div className="flex gap-3 mt-5 pt-4 border-t border-border">
+                  <a href={`#/doctor/patients/${ci.patient_id}`}
+                    className="px-4 py-2 bg-bg-secondary hover:bg-bg-tertiary border border-border text-white rounded-xl font-semibold text-sm no-underline transition-all">
+                    View Full History →
+                  </a>
+                </div>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+// ─────────────────────────────────────────────────────────────
+// ROUTER
+// ─────────────────────────────────────────────────────────────
+// ─────────────────────────────────────────────────────────────
+// PHONE FRAME — wraps patient-facing pages to look like a phone
+// ─────────────────────────────────────────────────────────────
+function PhoneFrame({ children }) {
+  return (
+    <div style={{minHeight:'100vh', background:'#060a10', display:'flex', alignItems:'flex-start', justifyContent:'center', padding:'32px 0 48px'}}>
+      <div style={{
+        width:'390px', height:'844px', borderRadius:'44px',
+        border:'10px solid #1a1a1a', outline:'1px solid #333',
+        boxShadow:'0 0 0 1px #111, 0 30px 80px rgba(0,0,0,0.9), inset 0 1px 1px rgba(255,255,255,0.07)',
+        overflow:'hidden', position:'relative', background:'#0a0f1a', flexShrink:0,
+      }}>
+        {/* Dynamic Island / notch */}
+        <div style={{position:'absolute',top:0,left:0,right:0,height:'44px',background:'#0a0f1a',zIndex:40,display:'flex',alignItems:'center',justifyContent:'center'}}>
+          <div style={{width:'126px',height:'34px',background:'#000',borderRadius:'0 0 22px 22px'}}/>
+        </div>
+        {/* Scrollable content area */}
+        <div style={{height:'100%',overflowY:'auto',overflowX:'hidden'}}>
+          {children}
+        </div>
+        {/* Home indicator */}
+        <div style={{position:'absolute',bottom:'8px',left:'50%',transform:'translateX(-50%)',width:'134px',height:'5px',background:'rgba(255,255,255,0.2)',borderRadius:'3px'}}/>
+      </div>
+    </div>
+  );
+}
+
+function App() {
+  const hash = useRoute();
+  const path = hash.replace('#','') || '/';
+
+  if (path === '/patient') return <PatientSelector/>;
+  const pm  = path.match(/^\/patient\/([^/]+)$/);         if (pm)  return <PhoneFrame><PatientHome patientId={pm[1]}/></PhoneFrame>;
+  const cm  = path.match(/^\/patient\/([^/]+)\/call$/);   if (cm)  return <PhoneFrame><CallPage patientId={cm[1]}/></PhoneFrame>;
+  const cam = path.match(/^\/patient\/([^/]+)\/camera$/); if (cam) return <PhoneFrame><CameraPage patientId={cam[1]}/></PhoneFrame>;
+
+  if (path === '/doctor')          return <DoctorLayout current={hash}><DoctorOverview/></DoctorLayout>;
+  if (path === '/doctor/patients') return <DoctorLayout current={hash}><DoctorPatients/></DoctorLayout>;
+  if (path === '/doctor/alerts')   return <DoctorLayout current={hash}><DoctorAlerts/></DoctorLayout>;
+  const pd = path.match(/^\/doctor\/patients\/([^/]+)$/); if (pd) return <DoctorLayout current={hash}><DoctorPatientDetail patientId={pd[1]}/></DoctorLayout>;
+
+  return <Home/>;
+}
+
+ReactDOM.createRoot(document.getElementById('root')).render(<App/>);
+</script>
+</body>
+</html>

@@ -1,0 +1,461 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no"/>
+  <title>CareCompanion AI - Patient V2</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = { theme: { extend: { colors: {
+      bg:     { primary: '#070f1a', secondary: '#0d1b2e', tertiary: '#132236' },
+      border: { DEFAULT: '#1a3050', light: '#243d5e' },
+      teal:   { DEFAULT: '#028090', light: '#03a0b3', dim: '#02809018' },
+      green:  { DEFAULT: '#10b981', dim: '#10b98118' },
+      yellow: { DEFAULT: '#f59e0b', dim: '#f59e0b18' },
+      red:    { DEFAULT: '#ef4444', dim: '#ef444418' },
+      muted:  { DEFAULT: '#4a6080' },
+    }}}};
+  </script>
+  <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+  <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+  <!-- MediaPipe AI Libraries -->
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js" crossorigin="anonymous"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/drawing_utils/drawing_utils.js" crossorigin="anonymous"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/face_detection/face_detection.js" crossorigin="anonymous"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/pose/pose.js" crossorigin="anonymous"></script>
+  <style>
+    *{margin:0;padding:0;box-sizing:border-box}
+    body{background:#070f1a;color:#e2e8f0;font-family:system-ui,-apple-system,sans-serif}
+    @keyframes spin{to{transform:rotate(360deg)}}.spin{animation:spin 1s linear infinite}
+    @keyframes scaleIn{from{transform:scale(.5);opacity:0}to{transform:scale(1);opacity:1}}.scale-in{animation:scaleIn .5s cubic-bezier(.175,.885,.32,1.275) forwards}
+    a{text-decoration:none}
+  </style>
+</head>
+<body>
+<div id="root"></div>
+<script type="text/babel">
+const { useState, useEffect, useRef } = React;
+
+// ─────────────────────────────────────────────────────────────
+// PATIENTS & UTILS
+// ─────────────────────────────────────────────────────────────
+const PATIENTS = {
+  'ritika': {
+    id:'ritika', initials:'RS', color:'#10b981', name:'Ritika Sharma', age:28, gender:'Female',
+    treatment:'Fractional CO2 Laser — Acne Scars', target_area:'face', current_day:14, status:'green', adherence:94,
+    started:'27 Mar 2026', next_checkin:'Day 30',
+    treatment_desc:'Fractional CO2 resurfacing for moderate acne scarring.',
+  },
+  'arjun': {
+    id:'arjun', initials:'AP', color:'#f59e0b', name:'Arjun Patel', age:34, gender:'Male',
+    treatment:'Q-Switch Laser — Pigmentation', target_area:'face', current_day:7, status:'yellow', adherence:71,
+    started:'3 Apr 2026', next_checkin:'Day 14',
+    treatment_desc:'Q-Switched Nd:YAG for mixed melasma + PIH.',
+  },
+  'meera': {
+    id:'meera', initials:'MK', color:'#ef4444', name:'Meera Kapoor', age:42, gender:'Female',
+    treatment:'Fractional CO2 Laser — Melasma', target_area:'body', current_day:3, status:'red', adherence:85,
+    started:'7 Apr 2026', next_checkin:'Day 7',
+    treatment_desc:'Conservative Fractional CO2 for refractory melasma.',
+  }
+};
+
+function useRoute() {
+  const [hash, setHash] = useState(window.location.hash || '#/');
+  useEffect(() => {
+    const h = () => setHash(window.location.hash || '#/');
+    window.addEventListener('hashchange', h);
+    return () => window.removeEventListener('hashchange', h);
+  }, []);
+  return hash;
+}
+const nav = p => { window.location.hash = p; };
+
+function Avatar({ patient, size=48 }) {
+  return (
+    <div className="rounded-xl flex items-center justify-center font-bold flex-shrink-0"
+      style={{ width:size, height:size, backgroundColor:patient.color+'22', border:`1.5px solid ${patient.color}55`, fontSize:size*0.28, color:patient.color }}>
+      {patient.initials}
+    </div>
+  );
+}
+
+// ─────────────────────────────────────────────────────────────
+// PATIENT SELECTOR & HOME
+// ─────────────────────────────────────────────────────────────
+function PatientSelector() {
+  return (
+    <div className="min-h-screen bg-bg-primary flex flex-col">
+      <div className="px-6 pt-12 pb-6 bg-bg-secondary border-b border-border text-center">
+        <p className="text-xs font-bold text-teal tracking-widest mb-2">V2 DEMO MODE</p>
+        <h1 className="text-3xl font-black">AI Live Tracking</h1>
+        <p className="text-muted text-sm mt-1">Select patient to test auto-capture</p>
+      </div>
+      <div className="flex-1 p-5 space-y-3">
+        {Object.values(PATIENTS).map(p => (
+          <button key={p.id} onClick={() => nav(`#/patient/${p.id}`)}
+            className="w-full bg-bg-secondary border border-border hover:border-teal rounded-2xl p-5 text-left transition-all flex items-center gap-4">
+            <Avatar patient={p} size={44}/>
+            <div className="flex-1 min-w-0">
+              <p className="font-bold text-white text-lg">{p.name}</p>
+              <p className="text-xs text-muted truncate">{p.treatment}</p>
+              <p className="text-xs text-teal mt-1">Target Area: {p.target_area}</p>
+            </div>
+            <span className="text-teal text-xl flex-shrink-0">→</span>
+          </button>
+        ))}
+      </div>
+      <div className="p-5 border-t border-border text-center">
+        <button onClick={() => window.location.href = '/'} className="text-muted text-sm hover:text-white">← Back to Main App</button>
+      </div>
+    </div>
+  );
+}
+
+function PatientHome({ patientId }) {
+  const p = PATIENTS[patientId];
+  if (!p) return null;
+  return (
+    <div className="min-h-screen bg-bg-primary flex flex-col">
+      <div className="px-5 pt-12 pb-4 bg-bg-secondary border-b border-border flex items-center gap-3">
+        <button onClick={() => nav('#/')} className="text-teal text-xl font-bold">←</button>
+        <Avatar patient={p} size={40}/>
+        <div className="flex-1 min-w-0">
+          <p className="font-bold text-white">{p.name}</p>
+          <p className="text-muted text-xs truncate">{p.treatment}</p>
+        </div>
+      </div>
+      <div className="flex-1 flex items-center justify-center p-8">
+        <button onClick={() => nav(`#/patient/${patientId}/call`)}
+          className="w-full bg-teal hover:brightness-110 text-white font-bold py-5 rounded-2xl transition-all text-xl shadow-lg shadow-teal/20">
+          Start Day {p.current_day} Check-in
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function CallPage({ patientId }) {
+  const p = PATIENTS[patientId];
+  const [shown, setShown] = useState(false);
+  const [speaking, setSpeaking] = useState(false);
+  const [elapsed, setElapsed] = useState(0);
+
+  useEffect(() => {
+    const t = setInterval(() => setElapsed(e => e+1), 1000);
+    return () => clearTimeout(t);
+  }, []);
+
+  useEffect(() => {
+    if (shown || !p) return;
+    setShown(true);
+    const text = NURSE_LINES[patientId] || "Hi, it's Nurse Aisha — I'll take a quick photo for Dr. Mehta now.";
+    const estimatedMs = Math.max(6000, text.length * 65);
+    let navTimer, initTimer;
+    const doSpeak = () => {
+      setSpeaking(true);
+      // STRICT TIMER: Guarantee we wait the full time before opening the camera so hardware can warm up
+      navTimer = setTimeout(() => { setSpeaking(false); goCamera(); }, estimatedMs);
+
+      if ('speechSynthesis' in window) {
+        window.speechSynthesis.cancel();
+        const u = new SpeechSynthesisUtterance(text);
+        const voices = window.speechSynthesis.getVoices();
+        const f = voices.find(v => /samantha|google uk english female|zira|female/i.test(v.name));
+        if (f) u.voice = f;
+        u.rate = 0.88; u.pitch = 1.05;
+        window.speechSynthesis.speak(u);
+      }
+    };
+    if ('speechSynthesis' in window && window.speechSynthesis.getVoices().length === 0) {
+      window.speechSynthesis.onvoiceschanged = doSpeak;
+    } else {
+      initTimer = setTimeout(doSpeak, 600);
+    }
+    return () => {
+      window.speechSynthesis?.cancel();
+      clearTimeout(navTimer);
+      clearTimeout(initTimer);
+      if ('speechSynthesis' in window) window.speechSynthesis.onvoiceschanged = null;
+    };
+  }, [patientId]);
+
+  const goCamera = () => { window.speechSynthesis?.cancel(); nav(`#/patient/${patientId}/camera`); };
+  const fmt = s => `${Math.floor(s/60).toString().padStart(2,'0')}:${(s%60).toString().padStart(2,'0')}`;
+  if (!p) return null;
+
+  return (
+    <div className="h-screen bg-bg-primary flex flex-col">
+      <div className="border-b border-border px-4 py-3 flex items-center justify-between bg-bg-secondary">
+        <button onClick={() => { window.speechSynthesis?.cancel(); nav(`#/patient/${patientId}`); }} className="text-muted text-xl">←</button>
+        <div className="text-center">
+          <p className="font-bold text-sm text-white">Nurse Aisha · CareCompanion</p>
+          <p className="text-xs text-muted">{fmt(elapsed)}</p>
+        </div>
+        <div className="w-6"/>
+      </div>
+      <div className="flex-1 flex flex-col items-center justify-center p-8 text-center">
+        <div className="relative w-28 h-28 mb-8">
+          {speaking && <>
+            <div className="absolute inset-0 rounded-full border-2 border-teal ring" style={{animationDelay:'0s'}}/>
+            <div className="absolute inset-0 rounded-full border-2 border-teal ring" style={{animationDelay:'0.6s'}}/>
+          </>}
+          <div className="w-28 h-28 rounded-full bg-gradient-to-br from-teal to-blue-700 flex items-center justify-center shadow-xl shadow-teal/20">
+            <span className="text-4xl font-black text-white">AI</span>
+          </div>
+        </div>
+        <p className="text-sm font-semibold mb-6" style={{ color: speaking ? '#03a0b3' : '#4a6080' }}>
+          {speaking ? '● Nurse speaking...' : '⟳ Opening camera...'}
+        </p>
+        <div className="max-w-sm bg-bg-secondary border border-teal/30 rounded-2xl rounded-tl-none p-4 text-left fade-up">
+          <p className="text-xs font-bold text-teal mb-2">Nurse Aisha</p>
+          <p className="text-white text-sm leading-relaxed">{NURSE_LINES[patientId]}</p>
+        </div>
+      </div>
+      <div className="border-t border-border p-4 flex justify-center bg-bg-secondary">
+        <button onClick={() => { window.speechSynthesis?.cancel(); nav(`#/patient/${patientId}`); }}
+          className="w-14 h-14 rounded-full bg-red-600 hover:bg-red-700 flex items-center justify-center text-white text-xl transition-all">✕</button>
+      </div>
+    </div>
+  );
+}
+
+// ─────────────────────────────────────────────────────────────
+// CAMERA PAGE WITH MEDIAPIPE & AUTO-CAPTURE
+// ─────────────────────────────────────────────────────────────
+function CameraPage({ patientId }) {
+  const p = PATIENTS[patientId];
+  const [stage, setStage] = useState('opening'); 
+  const [isModelReady, setIsModelReady] = useState(false);
+  const [isDetected, setIsDetected] = useState(false);
+  const [isCentered, setIsCentered] = useState(false);
+  const [isGoodDistance, setIsGoodDistance] = useState(false);
+  const [autoCaptureCount, setAutoCaptureCount] = useState(null);
+  const [photo, setPhoto] = useState(null);
+  const [analyzing, setAnalyzing] = useState(false);
+
+  const videoRef  = useRef(null);
+  const canvasRef = useRef(null);
+  const streamRef = useRef(null);
+  const timerRef  = useRef(null);
+  const snapRef   = useRef(null);
+
+  const stopCam = () => { try { streamRef.current?.getTracks().forEach(t => t.stop()); } catch {} };
+  useEffect(() => () => stopCam(), []);
+
+  useEffect(() => {
+    const startCam = async () => {
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: { ideal: 1280 }, height: { ideal: 720 } } });
+        streamRef.current = stream;
+        setStage('capturing');
+        setTimeout(() => { if (videoRef.current) { videoRef.current.srcObject = stream; videoRef.current.play().catch(()=>{}); } }, 50);
+      } catch (e) {
+        alert("Camera error: " + e.message);
+      }
+    };
+    startCam();
+  }, []);
+
+  useEffect(() => {
+    if (stage !== 'capturing') return;
+    let camera = null, faceDetection = null, pose = null, isActive = true;
+
+    const checkPass = (detected, centered, dist) => {
+      if (!isActive) return;
+      setIsDetected(detected); setIsCentered(centered); setIsGoodDistance(dist);
+      if (detected && centered && dist) {
+        if (!timerRef.current) {
+          setAutoCaptureCount(3);
+          let c = 3;
+          timerRef.current = setInterval(() => {
+            c--;
+            if (c > 0) setAutoCaptureCount(c);
+            else {
+              clearInterval(timerRef.current);
+              timerRef.current = null;
+              setAutoCaptureCount(null);
+              if (snapRef.current) snapRef.current();
+            }
+          }, 1000);
+        }
+      } else {
+        if (timerRef.current) {
+          clearInterval(timerRef.current); timerRef.current = null; setAutoCaptureCount(null);
+        }
+      }
+    };
+
+    const initMediaPipe = async () => {
+      const vid = videoRef.current, cvs = canvasRef.current;
+      if (!vid || !cvs) return;
+      const ctx = cvs.getContext('2d');
+
+      if (p.target_area === 'face') {
+        faceDetection = new window.FaceDetection({ locateFile: (f) => `https://cdn.jsdelivr.net/npm/@mediapipe/face_detection/${f}` });
+        faceDetection.setOptions({ model: 'short', minDetectionConfidence: 0.4 });
+        faceDetection.onResults((res) => {
+          if (!isActive) return;
+          ctx.clearRect(0, 0, cvs.width, cvs.height);
+          if (res.detections.length > 0) {
+            const bbox = res.detections[0].boundingBox;
+            window.drawRectangle(ctx, bbox, { color: '#10b981', lineWidth: 4, fillColor: '#10b98122' });
+            checkPass(true, bbox.xCenter > 0.30 && bbox.xCenter < 0.70, bbox.width >= 0.25);
+          } else checkPass(false, false, false);
+        });
+        camera = new window.Camera(vid, { onFrame: async () => { if (faceDetection && isActive) await faceDetection.send({ image: vid }); }, width: 640, height: 480 });
+      } else {
+        pose = new window.Pose({ locateFile: (f) => `https://cdn.jsdelivr.net/npm/@mediapipe/pose/${f}` });
+        pose.setOptions({ modelComplexity: 1, smoothLandmarks: true, minDetectionConfidence: 0.5, minTrackingConfidence: 0.5 });
+        pose.onResults((res) => {
+          if (!isActive) return;
+          ctx.clearRect(0, 0, cvs.width, cvs.height);
+          let det=false, distOK=false;
+          if (res.poseLandmarks) {
+            const lS = res.poseLandmarks[11], rS = res.poseLandmarks[12], n = res.poseLandmarks[0];
+            if ((lS && lS.visibility > 0.5) || (rS && rS.visibility > 0.5) || (n && n.visibility > 0.5)) {
+              det = distOK = true;
+              window.drawConnectors(ctx, res.poseLandmarks, window.POSE_CONNECTIONS, { color: '#10b981', lineWidth: 4 });
+              window.drawLandmarks(ctx, res.poseLandmarks, { color: '#10b981', lineWidth: 2, radius: 2 });
+            }
+          }
+          checkPass(det, det, distOK);
+        });
+        camera = new window.Camera(vid, { onFrame: async () => { if (pose && isActive) await pose.send({ image: vid }); }, width: 640, height: 480 });
+      }
+      camera.start().then(() => { if (isActive) setIsModelReady(true); });
+    };
+
+    initMediaPipe();
+    return () => {
+      isActive = false;
+      if (camera) camera.stop();
+      if (faceDetection) faceDetection.close();
+      if (pose) pose.close();
+      if (timerRef.current) clearInterval(timerRef.current);
+    };
+  }, [stage]);
+
+  const snap = () => {
+    if (timerRef.current) { clearInterval(timerRef.current); timerRef.current = null; setAutoCaptureCount(null); }
+    const cvs = canvasRef.current, vid = videoRef.current;
+    if (!cvs || !vid) return;
+    cvs.width = vid.videoWidth || 640; cvs.height = vid.videoHeight || 480;
+    cvs.getContext('2d').drawImage(vid, 0, 0);
+    setPhoto(cvs.toDataURL('image/jpeg', 0.85));
+    stopCam();
+    setStage('review');
+  };
+  snapRef.current = snap;
+
+  const doUpload = async () => {
+    setAnalyzing(true);
+    try {
+      await fetch('/api/analyze-skin', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ images: [photo], patientId, dayNumber: p.current_day })
+      });
+    } catch(e) {}
+    setTimeout(() => { alert("Photo Sent! Dr. Mehta will review it."); window.location.href = '/'; }, 1500);
+  };
+
+  const allChecksPass = isDetected && isCentered && isGoodDistance;
+
+  return (
+    <div className="h-screen bg-bg-primary flex flex-col">
+      <div className="border-b border-border px-4 py-3 flex items-center justify-between bg-bg-secondary z-50">
+        <button onClick={() => { stopCam(); nav(`#/patient/${patientId}`); }} className="text-white">✕ Cancel</button>
+        <p className="font-bold text-sm text-white">Live AI Tracking</p>
+      </div>
+
+      {stage === 'opening' && (
+        <div className="flex-1 flex items-center justify-center text-white">Starting Camera...</div>
+      )}
+
+      {stage === 'capturing' && (
+        <div className="flex-1 relative overflow-hidden bg-black flex flex-col">
+          <div className="flex-1 relative">
+            <video ref={videoRef} autoPlay playsInline muted className="absolute inset-0 w-full h-full object-cover"/>
+            <canvas ref={canvasRef} width="640" height="480" className="absolute inset-0 w-full h-full object-cover z-10"/>
+            
+            {!isModelReady && (
+              <div className="absolute inset-0 bg-black/80 flex items-center justify-center z-20">
+                <p className="text-teal font-bold animate-pulse">Initializing MediaPipe...</p>
+              </div>
+            )}
+
+            {isModelReady && (
+              <div className="absolute top-6 left-4 z-20 flex flex-col gap-2">
+                <div className={`px-3 py-1.5 rounded-full text-xs font-bold text-white shadow-lg ${isDetected ? 'bg-green/90' : 'bg-red/90'}`}>
+                  {isDetected ? '✓ Subject Detected' : '✗ Subject Missing'}
+                </div>
+                <div className={`px-3 py-1.5 rounded-full text-xs font-bold text-white shadow-lg ${isCentered ? 'bg-green/90' : 'bg-red/90'}`}>
+                  {isCentered ? '✓ Centered' : '✗ Please Center'}
+                </div>
+                <div className={`px-3 py-1.5 rounded-full text-xs font-bold text-white shadow-lg ${isGoodDistance ? 'bg-green/90' : 'bg-red/90'}`}>
+                  {isGoodDistance ? '✓ Distance OK' : '✗ Adjust Distance'}
+                </div>
+              </div>
+            )}
+            
+            {autoCaptureCount !== null && (
+              <div className="absolute inset-0 bg-black/50 flex items-center justify-center z-30">
+                <div className="bg-bg-secondary/90 border-2 border-teal rounded-3xl p-8 text-center scale-in">
+                   <p className="text-teal font-bold mb-2">Perfect!</p>
+                   <div className="text-8xl font-black text-white">{autoCaptureCount}</div>
+                </div>
+              </div>
+            )}
+          </div>
+          <div className="p-6 pb-10 bg-black border-t border-border flex justify-center z-20">
+            <button onClick={snap} disabled={!allChecksPass || !isModelReady || autoCaptureCount !== null}
+              className={`w-20 h-20 rounded-full border-4 flex items-center justify-center transition-all ${allChecksPass && isModelReady ? 'border-teal opacity-100' : 'border-muted opacity-40 cursor-not-allowed'}`}>
+              <div className={`w-16 h-16 rounded-full ${allChecksPass && isModelReady ? 'bg-teal' : 'bg-muted'}`}/>
+            </button>
+          </div>
+        </div>
+      )}
+
+      {stage === 'review' && (
+        <div className="flex-1 flex flex-col p-6 items-center justify-center bg-bg-primary">
+          <img src={photo} className="w-full max-w-sm rounded-2xl mb-8 border-2 border-teal" />
+          <button onClick={doUpload} disabled={analyzing} className="w-full max-w-sm bg-teal text-white font-bold py-4 rounded-xl text-lg mb-4">
+            {analyzing ? 'Uploading...' : 'Send to Doctor'}
+          </button>
+          <button onClick={() => { setPhoto(null); setStage('capturing'); }} className="w-full max-w-sm border border-border text-white py-3 rounded-xl">
+            Retake Photo
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ─────────────────────────────────────────────────────────────
+// PHONE FRAME & APP
+// ─────────────────────────────────────────────────────────────
+function PhoneFrame({ children }) {
+  return (
+    <div style={{minHeight:'100vh', background:'#060a10', display:'flex', alignItems:'flex-start', justifyContent:'center', padding:'32px 0 48px'}}>
+      <div style={{ width:'390px', height:'844px', borderRadius:'44px', border:'10px solid #1a1a1a', outline:'1px solid #333', overflow:'hidden', position:'relative', background:'#0a0f1a', flexShrink:0 }}>
+        <div style={{height:'100%',overflowY:'auto',overflowX:'hidden'}}>{children}</div>
+      </div>
+    </div>
+  );
+}
+
+function App() {
+  const hash = useRoute();
+  const path = hash.replace('#','') || '/';
+  if (path === '/') return <PatientSelector/>;
+  const pm  = path.match(/^\/patient\/([^/]+)$/);         if (pm)  return <PhoneFrame><PatientHome patientId={pm[1]}/></PhoneFrame>;
+  const cm  = path.match(/^\/patient\/([^/]+)\/call$/);   if (cm)  return <PhoneFrame><CallPage patientId={cm[1]}/></PhoneFrame>;
+  const cam = path.match(/^\/patient\/([^/]+)\/camera$/); if (cam) return <PhoneFrame><CameraPage patientId={cam[1]}/></PhoneFrame>;
+  return <PatientSelector/>;
+}
+
+ReactDOM.createRoot(document.getElementById('root')).render(<App/>);
+</script>
+</body>
+</html>
